@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>test idea</title>
+	<style>
+		.hidden { display: none !important; }
+        html, body {
+            margin: 0;
+        }
+        h1{
+            font-family: Arial, sans-serif;
+            font-size: 48px;
+        }
+        #hub-scene { 
+            background-color: rgb(0, 0, 0); 
+            width: 100%; 
+            height: 100vh; 
+        }
+        .scene-change-button {
+            padding: 10px 20px;
+            color: rgb(0, 0, 0);
+            border-radius: 5px;
+            border: 10px solid yellow;
+            cursor: pointer;
+            font-family: Arial, sans-serif;
+            font-size: 16px;
+            transition: transform 0.2s, background-color 0.2s;
+        }
+
+        .scene-change-button:hover {
+            background-color: #0056b3;
+            transform: scale(1.02) translateX(-10px);
+        }
+	</style>
+</head>
+<body>
+    <div id = "hub-scene" class = "scene">
+        <h1 style="position: absolute; top: 5%; left: 30%; color: white;">RPG IDEA</h1>
+        <button class = "scene-change-button" onclick = "changeScene('dungeon-scene')" style="position: absolute; top: 20%; right: 10%; background-color: #ffffff;">Select Dungeon</button>
+    </div>
+    <div id = "dungeon-scene" class = "scene"></div>
+
+	<script>
+        /* variables */
+        let currentScene = 'hub-scene';
+        let inventory = [];
+        let allItems = {
+            "broken pipe": {
+                type: "medium-range",
+                class: "sword",
+                damage: 5,
+                health: 10,
+                reload: 2,
+                description: "sharp, rusty, and makes for a good flute",
+            },
+            "garbage bag": {
+                type: "close-range",
+                class: "mace",
+                damage: 2,
+                health: 30,
+                reload: 4,
+                description: "I wonder what's inside... but don't open it",
+            },
+            "waste": {
+                type: "utility",
+                class: "utility",
+                damage: 1,
+                health: 5,
+                reload: 3,
+                effects: ["hesitation", 0.05, 1],
+                description: "makes enemies hesitant to attack you, at the cost of dignity",
+            },
+            "leaf blade": {
+                type: "close-range",
+                class: "sword",
+                damage: 12,
+                health: 3,
+                reload: 2,
+                description: "a sword made of leaves, surprisingly sharp",
+            },
+            "log": {
+                type: "medium-range",
+                class: "mace",
+                damage: 8,
+                health: 20,
+                reload: 5,
+                description: "I sure wouldn't want to get hit by this",
+            },
+            "mushroom": {
+                type: "utility",
+                class: "utility",
+                damage: 1,
+                health: 3,
+                reload: 1,
+                effects: ["heal", 2, 0],
+                description: "a mysterious mushroom, heals self",
+            },
+            "berries": {
+                type: "utility",
+                class: "utility",
+                damage: 0,
+                health: 10,
+                reload: 1,
+                effects: ["poison", 1, 5],
+                description: "yummy poisonous berries...",
+            },
+        };
+        let dungeon = [];
+        let allDungeonsTypes = {
+            "forest":{
+                weight: 1,
+                itemDrops: [["leaf blade", 0.005], ["log", 0.01], ["mushroom", 0.04], ["berries", 0.03]],
+            },
+            "sewers":{
+                weight: 2,
+                itemDrops: [["broken pipe", 0.02], ["garbage bag", 0.009], ["waste", 0.001]],
+            },
+
+        };
+        let allArchetypes = {
+            "squire": {
+                health: 100,
+                attack: 10,
+                defense: 5,
+                luck: 1,
+            },
+            "knight": {
+                health: 150,
+                attack: 15,
+                defense: 10,
+                luck: 1,
+            },
+            "archer": {
+                health: 80,
+                attack: 20,
+                defense: 3,
+                luck: 1,
+            },
+        };
+        let playerStats = {
+            health: 100,
+            archetype: "squire",
+            attack: 10,
+            defense: 5,
+            level: 1,
+            luck: 1,
+            experience: 0
+        };
+
+        /* functions */
+        //gaussian > normal?
+        function gaussianRandom(mean, stdev) {
+            const u = 1 - Math.random();
+            const v = Math.random();
+            const z = Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+            return z * stdev + mean;
+        }
+        //make smth
+        function generateDungeon(dungeonType) {
+            let numberOfRooms = Math.round(gaussianRandom(10, 3));
+            let rooms = [];
+        }
+
+        function changeScene(scene) {
+            document.querySelectorAll('.scene').forEach(el => el.classList.add('hidden'));
+            document.getElementById(scene).classList.remove('hidden');
+        }
+
+        function draw(){
+            requestAnimationFrame(draw);
+        }
+        draw();
+        console.log(gaussianRandom(10, 3));
+
+	</script>
+</body>
+</html>
