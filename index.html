@@ -1,4 +1,4 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 	<meta charset="utf-8">
@@ -43,7 +43,16 @@
     <div id = "dungeon-scene" class = "scene"></div>
 
 	<script>
+        /*
+        * Huh that's a lot of arrays and hash tables
+        *
+        *  TODO:
+        *  - make damage on weapons randomized w/ dice
+        *  - make game work
+        */
         /* variables */
+
+        //dungeon and loot
         let currentScene = 'hub-scene';
         let inventory = [];
         let allItems = {
@@ -69,7 +78,7 @@
                 damage: 1,
                 health: 5,
                 reload: 3,
-                effects: ["hesitation", 0.05, 1],
+                effects: ["hesitation", 0.05, 1, 1],
                 description: "makes enemies hesitant to attack you, at the cost of dignity",
             },
             "leaf blade": {
@@ -103,22 +112,94 @@
                 damage: 0,
                 health: 10,
                 reload: 1,
-                effects: ["poison", 1, 5],
+                effects: ["poison", 1, 5, 1],
                 description: "yummy poisonous berries...",
             },
+            "bricks": {
+                type: "long-range",
+                class: "throwable",
+                damage: 5,
+                health: 15,
+                reload: 2,
+                description: "Don't drop this on your foot",
+            },
+            "ancient relic":{
+                type: "utility",
+                class: "utility",
+                damage: 0,
+                health: Infinity,
+                reload: 0,
+                effects: ["evasion",0.01,1,0],
+                description: "A mysterious relic, giving you insights on the future"
+            },
+            "thorn vines":{
+                type: "long-range",
+                class: "spear",
+                damage: 10,
+                health: 3,
+                reload: 3,
+                description: "Very good at poking with",
+            }
         };
         let dungeon = [];
-        let allDungeonsTypes = {
-            "forest":{
-                weight: 1,
-                itemDrops: [["leaf blade", 0.005], ["log", 0.01], ["mushroom", 0.04], ["berries", 0.03]],
+        let allRoomTypes = {
+            "forest-normal":{
+                class: "forest",
+                weight: 20,
+                loot: [["leaf blade", 0.01], ["log", 0.02], ["mushroom", 0.08], ["berries", 0.06]],
             },
-            "sewers":{
-                weight: 2,
-                itemDrops: [["broken pipe", 0.02], ["garbage bag", 0.009], ["waste", 0.001]],
+            "forest-ruins":{
+                class: "forest",
+                weight: 1,
+                loot: [["bricks",0.07],["ancient relic",0.002],["thorn vines",0.006]],
+            },
+            "sewers-normal":{
+                class: "sewers",
+                weight: 15,
+                loot: [["broken pipe", 0.04], ["garbage bag", 0.018], ["waste", 0.002]],
             },
 
         };
+        let roomPool = [];
+
+        //enemies
+        let enemies = [];
+        let allEnemies = {
+            "slime": {
+                biome: "forest",
+                damage: 1,
+                health: 5,
+                weight: 1,
+                drops: [["money",1],["slime staff",0.0001]],
+                description: "The classic blob of gelatinous goo, which comes in one color and one color only: Invisible!"
+            },
+            "basic soldier": {
+
+            },
+            "goblin": {
+
+            },
+            "orc": {
+
+            },
+            "wyvren": {
+
+            },
+            "dragon": {
+
+            },
+            "hell hound": {
+
+            },
+            "giant ape": {
+
+            },
+            "golem(s)": {
+
+            },
+        };
+
+        //player
         let allArchetypes = {
             "squire": {
                 health: 100,
@@ -138,10 +219,28 @@
                 defense: 3,
                 luck: 1,
             },
+            "assassin": {
+                health: 70,
+                attack: 25,
+                defense: 2,
+                luck: 0.9,
+            },
+            "wizard": {
+                health: 60,
+                attack: 30,
+                defense: 1,
+                luck: 1.1,
+            },
+            "warlock": {
+                health: 90,
+                attack: 40,
+                defense: 1,
+                luck: 1.0,
+            },
         };
         let playerStats = {
-            health: 100,
             archetype: "squire",
+            health: 100,
             attack: 10,
             defense: 5,
             level: 1,
@@ -157,22 +256,59 @@
             const z = Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
             return z * stdev + mean;
         }
-        //make smth
-        function generateDungeon(dungeonType) {
-            let numberOfRooms = Math.round(gaussianRandom(10, 3));
-            let rooms = [];
+        //fill room pool with all rooms based on weight
+        function fillRoomPool(dungeonClass) {
+            roomPool = [];
+            for (const roomType in allRoomTypes) {
+                if(allRoomTypes[roomType].class == dungeonClass){
+                    const weight = allRoomTypes[roomType].weight;
+                    for (let i = 0; i < weight; i++) {
+                        roomPool.push(roomType);
+                    }
+                }else{
+                    continue;
+                }
+            }
         }
+        fillRoomPool("forest");
+        console.log(roomPool);
+        //make dungeon
+        function generateDungeon(theme) {
+            let numberOfRooms = Math.round(gaussianRandom(10, 3));
+            //fill the dungeon with rooms based on the number of rooms
+            dungeon = [];
+            for (let i = 0; i < numberOfRooms; i++) {
+                //push loot and enemies into dungeon rooms/dungeon
+                let currentRoom = [];
+                //deciding subclass of current room
+                let roomSubClass = roomPool[Math.floor(Math.random() * roomPool.length)];
+                
+                //loot generation
+                let loot = [];
+                for(let i = 0;i < allRoomTypes[roomSubClass].loot.length;i++){
+                    let selectedLoot = allRoomTypes[roomSubClass].loot[i];
+                    //if user gets lucky
+                    if(Math.random()<= selectedLoot[1]){
+                        loot.push(selectedLoot[0]);
+                    }
+                }
+                currentRoom.push(loot);
 
+                //enemy generation
+                dungeon.push(currentRoom);
+            }
+            console.log("Generated dungeon: ", dungeon);
+        }
+        //change scene
         function changeScene(scene) {
             document.querySelectorAll('.scene').forEach(el => el.classList.add('hidden'));
             document.getElementById(scene).classList.remove('hidden');
         }
-
+        generateDungeon("forest");
         function draw(){
             requestAnimationFrame(draw);
         }
         draw();
-        console.log(gaussianRandom(10, 3));
 
 	</script>
 </body>
