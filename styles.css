@@ -102,6 +102,10 @@ h1{
     width: 70%;
     height: 100%;
 }
+#attack-selection-canvas{
+    width: 100%;
+    height: 100%;
+}
 #secondary-bar{
     box-sizing: border-box;
     width: 80%;
