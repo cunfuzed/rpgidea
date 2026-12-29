@@ -7,23 +7,32 @@
 * - more enemies
 * - more weapons
 * - things work
+* 
+* notice to self: when server breaks on computer run this thing : python3 -m http.server 8080
+* 
+* effect notation: [effect name, effect strength, effect duration, effect chance]
+* dice notation: [number of dice, number of sides, modifier]
 */
 /* variables */
 
 //html elements
 const actionBar = document.getElementById("action-bar");
+const infoLog = document.getElementById("info-log");
 
 
 //dungeon and loot
 let currentScene = 'hub-scene';
 let selectedBiome = "forest";
 let currentDifficulty = 1;
+let dungeonStarted = false;
+let isAdvancingFloor = false;
+let enemyTurnActive = false;
 let inventory = [];
 let allItems = {
     "rusted sword": {
         type: "close-range",
         class: "sword",
-        damage: 3,
+        damage: [1,4,0],
         health: 5,
         reload: 2,
         description: "a sword that has seen better days",
@@ -31,7 +40,7 @@ let allItems = {
     "broken pipe": {
         type: "medium-range",
         class: "sword",
-        damage: 5,
+        damage: [1,5,0],
         health: 10,
         reload: 2,
         description: "sharp, rusty, and makes for a good flute",
@@ -39,7 +48,7 @@ let allItems = {
     "garbage bag": {
         type: "close-range",
         class: "mace",
-        damage: 2,
+        damage: [1,2,0],
         health: 30,
         reload: 4,
         description: "I wonder what's inside... but don't open it",
@@ -47,16 +56,16 @@ let allItems = {
     "waste": {
         type: "utility",
         class: "utility",
-        damage: 1,
+        damage: [1,1,0],
         health: 5,
         reload: 3,
-        effects: ["hesitation", 0.05, 1, 1],
+        effects: ["hesitation", 1, 1, 0.05],
         description: "makes enemies hesitant to attack you, at the cost of dignity",
     },
     "leaf blade": {
         type: "close-range",
         class: "sword",
-        damage: 12,
+        damage: [2,3,0],
         health: 3,
         reload: 2,
         description: "a sword made of leaves, surprisingly sharp",
@@ -64,7 +73,7 @@ let allItems = {
     "log": {
         type: "medium-range",
         class: "mace",
-        damage: 8,
+        damage: [1,8,0],
         health: 20,
         reload: 5,
         description: "I sure wouldn't want to get hit by this",
@@ -72,16 +81,16 @@ let allItems = {
     "mushroom": {
         type: "utility",
         class: "utility",
-        damage: 1,
+        damage: [1,1,1],
         health: 3,
         reload: 1,
-        effects: ["heal", 2, 0],
+        effects: ["heal", 2, 0, 1],
         description: "a mysterious mushroom, heals self",
     },
     "berries": {
         type: "utility",
         class: "utility",
-        damage: 0,
+        damage: [0,0,0],
         health: 10,
         reload: 1,
         effects: ["poison", 1, 5, 1],
@@ -90,7 +99,7 @@ let allItems = {
     "bricks": {
         type: "long-range",
         class: "throwable",
-        damage: 5,
+        damage: [1,5,2],
         health: 15,
         reload: 2,
         description: "Don't drop this on your foot",
@@ -98,7 +107,7 @@ let allItems = {
     "ancient relic":{
         type: "utility",
         class: "utility",
-        damage: 0,
+        damage: [0,0,0],
         health: Infinity,
         reload: 0,
         effects: ["evasion",0.01,1,0],
@@ -107,17 +116,17 @@ let allItems = {
     "thorn vines":{
         type: "long-range",
         class: "spear",
-        damage: 10,
+        damage: [1,8,0],
         health: 3,
         reload: 3,
         description: "Very good at poking with",
     }
 };
 
+
 //converting range of weapons to number for range
 function convertRangeToNumber(weaponType){
-    let range = allItems[weaponType].range;
-    switch(range){
+    switch(allItems[weaponType]?.type){
         case "close-range":
             return 3;
         case "medium-range":
@@ -125,26 +134,30 @@ function convertRangeToNumber(weaponType){
         case "long-range":
             return 8;
         default:
-            return 3;
+            return 2;
     }
 }
 
 
 let dungeon = [];
 let dungeonType = "forest";
+let dungeonLevel = 0;
 let allRoomTypes = {
     "forest-normal":{
         class: "forest",
+        description: "a normal forest room with typical loot",
         weight: 20,
         loot: [["leaf blade", 0.01], ["log", 0.02], ["mushroom", 0.08], ["berries", 0.06]],
     },
     "forest-ruins":{
         class: "forest",
+        description: "ruins of an ancient forest settlement, filled with artifacts and, maybe, hidden dangers and secrets",
         weight: 1,
         loot: [["bricks",0.07],["ancient relic",0.002],["thorn vines",0.006]],
     },
     "sewers-normal":{
         class: "sewers",
+        description: "a normal sewers intersection, with plenty of... what is that?",
         weight: 15,
         loot: [["broken pipe", 0.04], ["garbage bag", 0.018], ["waste", 0.002]],
     },
@@ -157,22 +170,24 @@ let enemies = [];
 let allEnemyTypes = {
     "Slime": {
         biome: "forest",
-        damage: 1,
+        damage: [1,3,0],
+        range: 1.5,
         health: 5,
         weight: 1,
-        drops: [["money",1],["slime staff",0.0001]],
+        drops: [["money",1],["slime staff",0.001]],
         description: "The classic blob of gelatinous goo, which comes in one color and one color only: Invisible!"
     },
     "Awakened Shrub":{
         biome: "forest",
         damage: [1,4,-1],
+        range: 1.5,
         health: 10,
         weight: 2,
         drops: [["money",1]],
-        description: "A sentient shrub",
+        description: "A sentient shrub (or so according to a DnD website I found)",
     },
     "basic soldier": {
-
+        range: 1.5,
     },
     "goblin": {
 
@@ -195,6 +210,16 @@ let allEnemyTypes = {
     "golem(s)": {
 
     },
+    "baoism": {
+        biome: "Kanto", 
+        damage: [1,20,-20],
+        emotionalDamage: [5,20,0],
+        range: 1.5,
+        health: 1,
+        weight: -5,
+        drops: [["Daoism relic",0.01]],
+        description: "I think i stepped on something"
+    },
 };
 let enemyPool = [];
 
@@ -202,55 +227,71 @@ let enemyPool = [];
 let allArchetypes = {
     "squire": {
         health: 100,
-        attack: 10,
+        attack: 1,
         defense: 5,
         luck: 1,
     },
     "knight": {
         health: 150,
-        attack: 15,
+        attack: 2,
         defense: 10,
         luck: 1,
     },
     "archer": {
         health: 80,
-        attack: 20,
+        attack: 1,
         defense: 3,
         luck: 1,
     },
     "assassin": {
         health: 70,
-        attack: 25,
+        attack: 2.5,
         defense: 2,
         luck: 0.9,
     },
     "wizard": {
         health: 60,
-        attack: 30,
+        attack: 2,
         defense: 1,
         luck: 1.1,
     },
     "warlock": {
         health: 90,
-        attack: 40,
+        attack: 4,
         defense: 1,
         luck: 1.0,
     },
 };
-let player = {
-    archetype: "squire",
-    health: 100,
-    weapon: "rusted sword",
-    defense: 5,
-    level: 1,
-    luck: 1,
-    x: 0,
-    y: 0,
-    experience: 0,
-    actionPoints: 1,
-    bonusActionPoints: 1,
-};
+
+function Player(level, archetype, weapon) {
+    this.level = level;
+    this.archetype = archetype;
+    this.weapon = weapon;
+    this.weaponData = allItems[weapon];
+    this.faction = "player";
+    this.type = "Player";
+
+    const stats = allArchetypes[archetype];
+    this.maxHealth = stats.health;
+    this.health = stats.health;
+    this.damage = this.weaponData.damage;
+    this.attack = stats.attack;
+    this.range = convertRangeToNumber(weapon);
+    this.defense = stats.defense;
+    this.luck = stats.luck;
+
+    this.effects = [];
+    this.x = 0;
+    this.y = 0;
+    this.experience = 0;
+    this.actionPoints = 1;
+    this.bonusActionPoints = 1;
+}
+
+let player = new Player(1, "squire", "rusted sword");
 /* functions */
+
+//utiltiy functions
 
 //dice rolls
 function diceRoll(number){
@@ -262,52 +303,130 @@ function distance(x1, y1, x2, y2) {
     return Math.hypot(x2 - x1, y2 - y1);
 }
 
-//actions
-function dealDamage(reciever, sender){
-    //set damage check
-    if(!sender.damage.length){
-        reciever.health -= sender.damage;
-    }else{
-        //dice damage
-        let totalDamage = 0;
-        for(let i = 0;i < sender.damage[0];i++){
-            totalDamage += diceRoll(sender.damage[1]);
-        }
-        reciever.health -= totalDamage;
-        reciever.health += sender.damage[2];
+//add something to info log
+function logInfo(message) {
+    infoLog.textContent += `\n\n${message}`;
+    infoLog.scrollTop = infoLog.scrollHeight;
+}
+
+//sleep
+function sleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+//effect helpers
+function isInvisible(entity) {
+    return entity.effects.some(e => e[0] === "Invisible");
+}
+
+//finds an enemy on a tile (row i, column j)
+function getEnemyAt(i, j) {
+    return tiles[i]?.[j]?.contents.find(c => c.faction === "enemy");
+}
+
+//same, but ignores invisible enemies (the player can't target what they can't see)
+function getVisibleEnemyAt(i, j) {
+    const e = getEnemyAt(i, j);
+    return e && !isInvisible(e) ? e : undefined;
+}
+
+//removes every dead enemy from the enemies array and from the map
+function removeDeadEnemies() {
+    for (let i = enemies.length - 1; i >= 0; i--) {
+        const e = enemies[i];
+        // written this way so NaN health also counts as dead, while Infinity stays alive
+        if (e.health > 0) continue;
+        const tile = tiles[e.y]?.[e.x];
+        const idx = tile ? tile.contents.indexOf(e) : -1;
+        if (idx > -1) tile.contents.splice(idx, 1);
+        enemies.splice(i, 1);
+        logInfo(`${e.type} was defeated`);
     }
-    if(sender.onTakeDamage){
+}
+
+//actions
+//returns true if an attack happened
+function dealDamage(reciever, sender){
+    //out of range: enemies walk toward their target, everyone else does nothing
+    if (distance(sender.x, sender.y, reciever.x, reciever.y) > sender.range) {
+        if (sender.faction === "enemy") {
+            enemyPathfinding(sender, reciever);
+        }
+        return false;
+    }
+
+    let damage;
+    if (Array.isArray(sender.damage)) {
+        //dice damage
+        damage = 0;
+        for (let i = 0; i < sender.damage[0]; i++) {
+            damage += diceRoll(sender.damage[1]);
+        }
+        damage += sender.damage[2] ?? 0;
+    } else {
+        damage = sender.damage;
+    }
+    const finalDamage = Math.max(0, Math.round(damage * (sender.attack ?? 1)));
+    reciever.health -= finalDamage;
+    logInfo(`${sender.type} dealt ${finalDamage} damage to ${reciever.type}`);
+
+    if (sender.onTakeDamage) {
         sender.onTakeDamage(reciever);
     }
-    if(reciever.onTakeDamage){
+    if (reciever.onTakeDamage) {
         reciever.onTakeDamage(sender);
     }
+
+    if (reciever.faction === "enemy") {
+        removeDeadEnemies();
+    }
+    return true;
 }
 
-//enemy constructor
-function Enemy(type,level){
-    this.type = type;
-    this.level = level;
-    
-    //from the other object
-    this.biome = allEnemyTypes[type].biome;
-    this.health = allEnemyTypes[type].health;
-    this.damage = allEnemyTypes[type].damage;
-    this.weight = allEnemyTypes[type].weight;
-    this.drops = allEnemyTypes[type].drops;
-    this.attackEffects = allEnemyTypes[type].attackEffects;
+//enemy pathfinding (credit to copilot cuz i lack the braincells)
+function enemyPathfinding(enemy, target) {
+    const directions = [
+        [-1, -1], [0, -1], [1, -1],
+        [-1, 0],            [1, 0],
+        [-1, 1],  [0, 1],  [1, 1],
+    ];
+    const isWalkable = (x, y) => {
+        const tile = tiles[y]?.[x];
+        return tile && (tile.class === "floor" || tile.class === "spawn") &&
+            (x === enemy.x && y === enemy.y || tile.contents.length === 0);
+    };
+    const queue = [{ x: enemy.x, y: enemy.y, firstStep: null }];
+    const visited = new Set([`${enemy.x},${enemy.y}`]);
 
-    //some other things
-    this.effects = [];
+    for (let index = 0; index < queue.length; index++) {
+        const current = queue[index];
+        for (const [stepX, stepY] of directions) {
+            const x = current.x + stepX;
+            const y = current.y + stepY;
+            const key = `${x},${y}`;
+            if (visited.has(key) || !isWalkable(x, y)) continue;
 
-}
+            if (stepX !== 0 && stepY !== 0 &&
+                (!isWalkable(current.x + stepX, current.y) ||
+                 !isWalkable(current.x, current.y + stepY))) continue;
 
-//enemy turns
-function enemyAttack(){
-    for(let i = 0;i < enemies.length;i++){
-        dealDamage(player, enemies[i])
+            visited.add(key);
+            const firstStep = current.firstStep || { x, y };
+            if (distance(x, y, target.x, target.y) <= enemy.range) {
+                const currentTile = tiles[enemy.y][enemy.x];
+                const enemyIndex = currentTile.contents.indexOf(enemy);
+                if (enemyIndex > -1) currentTile.contents.splice(enemyIndex, 1);
+                tiles[firstStep.y][firstStep.x].contents.push(enemy);
+                enemy.x = firstStep.x;
+                enemy.y = firstStep.y;
+                return;
+            }
+
+            queue.push({ x, y, firstStep });
+        }
     }
 }
+
 
 //gaussian > normal?
 function gaussianRandom(mean, stdev) {
@@ -316,6 +435,150 @@ function gaussianRandom(mean, stdev) {
     const z = Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
     return z * stdev + mean;
 }
+
+
+//move da player
+function movePlayer(direction) {
+    if (player.actionPoints <= 0 || enemyTurnActive) return;
+
+    let dx = 0;
+    let dy = 0;
+
+    switch (direction) {
+        case "up":
+            dy = -1;
+            break;
+        case "down":
+            dy = 1;
+            break;
+        case "left":
+            dx = -1;
+            break;
+        case "right":
+            dx = 1;
+            break;
+    }
+
+    const newX = player.x + dx;
+    const newY = player.y + dy;
+
+    if (newY >= 0 && newY < tiles.length && newX >= 0 && newX < tiles[newY].length) {
+        const targetTile = tiles[newY][newX];
+        if (targetTile.class === "floor" || targetTile.class === "spawn") {
+            if (targetTile.contents.length > 0) {
+                return; //no trampling other people, not nice
+            }
+            // Remove player from current tile
+            const currentTile = tiles[player.y][player.x];
+            const playerIndex = currentTile.contents.indexOf(player);
+            if (playerIndex > -1) {
+                currentTile.contents.splice(playerIndex, 1);
+            }
+
+            // Move player to new tile
+            targetTile.contents.push(player);
+            player.x = newX;
+            player.y = newY;
+
+            drawMap(ctx,true);
+            player.actionPoints--;
+            dungeonIntroBar();
+        }
+    }
+}
+
+//change scene
+function changeScene(scene) {
+    document.querySelectorAll('.scene').forEach(el => el.classList.add('hidden'));
+    let el = document.getElementById(scene);
+
+    //there's no death scene in the html yet, so make one
+    if (!el && scene === "death-scene") {
+        el = document.createElement("div");
+        el.id = "death-scene";
+        el.className = "scene";
+        el.style.cssText = "background:black;color:white;width:100%;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;font-family:Arial,sans-serif;font-size:48px;";
+        el.innerHTML = `YOU DIED<button onclick="location.reload()" style="font-size:20px;padding:10px 20px;cursor:pointer;">Try again</button>`;
+        document.body.appendChild(el);
+    }
+    if (!el) {
+        console.error(`changeScene: no element with id "${scene}"`);
+        return;
+    }
+    el.classList.remove('hidden');
+    currentScene = scene;
+}
+
+//leave the dungeon and reset the run
+function exitDungeon() {
+    dungeonStarted = false;
+    currentDifficulty = 1;
+    enemies = [];
+    player = new Player(1, "squire", "rusted sword");
+    changeScene("hub-scene");
+}
+
+//use item
+function useItem(name){
+    logInfo(`${name} isn't implemented yet`);
+}
+
+//enemy stuff
+
+
+//constructor for enemies
+function Enemy(type,level, faction){
+    this.type = type;
+    this.level = level;
+    this.faction = faction;
+
+    //from the other object
+    this.biome = allEnemyTypes[type].biome;
+    if(level > 1){
+        this.health = allEnemyTypes[type].health * (3 * (level-1));
+        this.damage = allEnemyTypes[type].damage;
+        this.attack = level*3;
+        this.weight = allEnemyTypes[type].weight * (3 * (level-1));
+        this.range = allEnemyTypes[type].range + (0.1 * (level-1));
+    }
+    else{
+        this.health = allEnemyTypes[type].health;
+        this.damage = allEnemyTypes[type].damage;
+        this.attack = 1;
+        this.weight = allEnemyTypes[type].weight;
+        this.range = allEnemyTypes[type].range;
+    }
+    
+    this.drops = allEnemyTypes[type].drops;
+    this.attackEffects = allEnemyTypes[type].attackEffects;
+
+    //some other things
+    this.effects = [];
+    this.x = 0;
+    this.y = 0;
+
+}
+
+//enemy turns
+async function enemyAttack() {
+    const attackingEnemies = [...enemies];
+    for (let i = 0; i < attackingEnemies.length; i++) {
+        const enemy = attackingEnemies[i];
+        if (!dungeonStarted) break;
+        if (!enemies.includes(enemy)) continue; //died mid-turn
+
+        dealDamage(player, enemy);
+        drawMap(ctx, true); //show movement as it happens
+
+        if (player.health <= 0) break;
+        if (i < attackingEnemies.length - 1) {
+            await sleep(1000);
+        }
+    }
+}
+
+
+//dungeon generation
 
 //fill room pool with all rooms based on weight
 function fillPools(dungeonClass) {
@@ -352,11 +615,12 @@ function generateDungeon() {
         let currentRoom = [];
         //deciding subclass of current room
         let roomSubClass = roomPool[Math.floor(Math.random() * roomPool.length)];
+        currentRoom.push(roomSubClass);
         
         //loot generation
         let loot = [];
-        for(let i = 0;i < allRoomTypes[roomSubClass].loot.length;i++){
-            let selectedLoot = allRoomTypes[roomSubClass].loot[i];
+        for(let k = 0;k < allRoomTypes[roomSubClass].loot.length;k++){
+            let selectedLoot = allRoomTypes[roomSubClass].loot[k];
             //if user gets lucky
             if(Math.random()<= selectedLoot[1]){
                 loot.push(selectedLoot[0]);
@@ -364,7 +628,6 @@ function generateDungeon() {
         }
         currentRoom.push(loot);
 
-        //enemy generation
         dungeon.push(currentRoom);
     }
 }
@@ -379,29 +642,54 @@ function generateEnemiesForDungeon(){
     for(let i = 0; i < numberOfEnemies && freeTiles.length > 0; i++){
         const type  = enemyPool[Math.floor(Math.random() * enemyPool.length)];
         const level = Math.max(1, Math.round(gaussianRandom(currentDifficulty, 1)));
-        const newEnemy = new Enemy(type, level);
+        const newEnemy = new Enemy(type, level, "enemy");
 
         // pick a random free tile and remove it so enemies don't stack
         const idx = Math.floor(Math.random() * freeTiles.length);
         const tile = freeTiles.splice(idx, 1)[0];
-        tile.contents.push("enemy", i); // store index of enemy for reference
+        newEnemy.x = tile.x;
+        newEnemy.y = tile.y;
+        tile.contents.push(newEnemy);
         enemies.push(newEnemy);
     }
     console.log(enemies.length)
 }
 
+//force spawns enemies at any tile(for secrets and testings)
+function forceSpawnEnemy(x, y, type, level, effects = []) {
+    const tile = tiles[y][x];
+    const newEnemy = new Enemy(type, level, "enemy");
+    newEnemy.x = x;
+    newEnemy.y = y;
+    newEnemy.effects = effects;
+    tile.contents.push(newEnemy);
+    enemies.push(newEnemy);
+}
+
 //dungeon map
 let dungeonLayout = [];
 let premadeLayouts = [
-    [
-        ["w","w","w","w","w","w","w","w","w","w","e"],
-        ["w","0","0","0","0","0","0","0","0","w","e"],
-        ["w","0","0","0","0","0","0","0","0","w","w"],
-        ["w","0","0","0","0","0","0","0","0","s","w"],
-        ["w","0","0","0","0","0","0","0","0","w","w"],
-        ["w","0","0","0","0","0","0","0","0","w","e"],
-        ["w","w","w","w","w","w","w","w","w","w","e"],
+    [//forest layouts
+        [
+            ["e","e","e","e","w","w","w","w","w","w","w","w","w","w","e","e","e","e"],
+            ["e","e","e","e","w","0","0","0","0","0","0","0","0","w","e","e","e","e"],
+            ["e","e","e","e","w","0","0","0","0","0","0","0","0","w","w","e","e","e"],
+            ["e","e","e","e","w","0","0","0","0","0","0","0","0","s","w","e","e","e"],
+            ["e","e","e","e","w","0","0","0","0","0","0","0","0","w","w","e","e","e"],
+            ["e","e","e","e","w","0","0","0","0","0","0","0","0","w","e","e","e","e"],
+            ["e","e","e","e","w","w","w","w","w","w","w","w","w","w","e","e","e","e"],
+        ],
+        [
+            ["e","e","e","e","w","w","w","w","w","w","w","w","w","w","e","e","e","e"],
+            ["e","e","e","e","w","0","0","w","0","w","0","0","0","w","e","e","e","e"],
+            ["e","e","e","e","w","0","0","w","0","w","0","0","0","w","w","e","e","e"],
+            ["e","e","e","e","w","0","0","0","0","0","0","0","0","s","w","e","e","e"],
+            ["e","e","e","e","w","0","0","w","0","w","0","0","0","w","w","e","e","e"],
+            ["e","e","e","e","w","0","0","w","0","w","0","0","0","w","e","e","e","e"],
+            ["e","e","e","e","w","w","w","w","w","w","w","w","w","w","e","e","e","e"],
+        ],
     ],
+    
 ];
 
 const map = document.getElementById("canvas-map");
@@ -440,18 +728,20 @@ function resizeCanvas(canvas) {
     canvas.height = canvas.clientHeight;
 }
 
-function generateMap() {
-    const layout = premadeLayouts[Math.floor(Math.random() * premadeLayouts.length)];
+function generateMap(dungeonType) {
+    let layoutNumber;
+    switch(dungeonType){
+        case "forest":
+            layoutNumber = 0;
+        break;
+        default:
+            layoutNumber = 0;
+    }
+    const layout = premadeLayouts[layoutNumber][Math.floor(Math.random() * premadeLayouts[layoutNumber].length)];
     const rows = layout.length;
-    const cols = Math.max(...layout.map(r => r.length));
-    const tileSize = Math.floor(Math.min(map.width / cols, map.height / rows));
-    const offsetX = Math.floor((map.width - tileSize * cols) / 2);
-    const offsetY = Math.floor((map.height - tileSize * rows) / 2);
 
-    tiles = [];                       // reset, otherwise tiles pile up on every call
+    tiles = [];
     ctx.clearRect(0, 0, map.width, map.height);
-    ctx.strokeStyle = "black";
-    ctx.lineWidth = 1;
 
     for (let i = 0; i < rows; i++) {
         const tileRow = [];
@@ -468,21 +758,28 @@ function generateMap() {
             if (layout[i][j] === "s") {
                 player.x = j;
                 player.y = i;
-                tiles[i][j].contents.push("player");
+                tiles[i][j].contents.push(player);
             }
         }
     }
 }
 
-function drawMap(ctx) {
-    const canvas = ctx.canvas;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+//things to do with drawing the map
 
+function getLayout(canvas) {
     const rows = tiles.length;
     const cols = Math.max(...tiles.map(r => r.length));
     const tileSize = Math.floor(Math.min(canvas.width / cols, canvas.height / rows));
     const offsetX = Math.floor((canvas.width - tileSize * cols) / 2);
     const offsetY = Math.floor((canvas.height - tileSize * rows) / 2);
+    return { rows, cols, tileSize, offsetX, offsetY };
+}
+
+function drawMap(ctx,includeRange = false) {
+    const canvas = ctx.canvas;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    const { rows, tileSize, offsetX, offsetY } = getLayout(canvas);
 
     ctx.strokeStyle = "black";
     ctx.lineWidth = 1;
@@ -497,35 +794,81 @@ function drawMap(ctx) {
             ctx.fillRect(x, y, tileSize, tileSize);
             ctx.strokeRect(x + 0.5, y + 0.5, tileSize, tileSize);
 
+            //drawing the contents of the tile (enemies and player)
             for (const c of tile.contents) {
-                if (c == "enemy") {
-                    ctx.fillStyle = "red";
-                    ctx.fillRect(x + tileSize * 0.25, y + tileSize * 0.25, tileSize * 0.5, tileSize * 0.5);
-                }else if (c == "player") {
-                    ctx.fillStyle = "yellow";
-                    ctx.fillRect(x + tileSize * 0.25, y + tileSize * 0.25, tileSize * 0.5, tileSize * 0.5);
+                switch (c.faction) {
+                    case "enemy":
+                        ctx.fillStyle = "red";
+                        break;
+                    case "player":
+                        ctx.fillStyle = "yellow";
+                        break;
+                    default:
+                        ctx.fillStyle = "white";
                 }
+                if (isInvisible(c)) {
+                    ctx.fillStyle = "rgba(255, 255, 255, 0.05)";
+                }
+                ctx.fillRect(x + tileSize * 0.25, y + tileSize * 0.25, tileSize * 0.5, tileSize * 0.5);
             }
         }
     }
+
+    //draw player range if that thing is yes
+    if (includeRange) {
+        ctx.fillStyle = "rgba(255, 0, 0, 0.1)";
+        ctx.beginPath();
+        ctx.arc(player.x * tileSize + offsetX + tileSize / 2, player.y * tileSize + offsetY + tileSize / 2, player.range * tileSize, 0, 2 * Math.PI);
+        ctx.fill();
+    }
 }
+
+//actions in the action bar
 
 function startDungeon(){
     enemies = [];
+    dungeonStarted = false;
     resizeCanvas(map);
-    generateMap();
+    generateMap(dungeonType);
+    //testing (code here so you can see the enemy and no error)
+    //forceSpawnEnemy(10, 4, "baoism", 1, []);
+
     generateEnemiesForDungeon();
-    drawMap(ctx);
+    drawMap(ctx,true);
     updateInfoLog();
+    dungeonStarted = true;
+}
+
+async function advanceToNextFloor(){
+    if(isAdvancingFloor || !dungeonStarted) return;
+    isAdvancingFloor = true;
+    actionBar.classList.remove("attack-selection-open");
+    actionBar.textContent = "FLOOR CLEARED";
+
+    try {
+        await sleep(5000);
+        //player may have left the dungeon while we waited
+        if (currentScene !== "dungeon-scene") return;
+        currentDifficulty++;
+        player.actionPoints = 1;
+        startDungeon();
+        dungeonIntroBar();
+        logInfo(`You descend to floor ${currentDifficulty}. Difficulty increased.`);
+        dungeonLevel++;
+    } finally {
+        isAdvancingFloor = false;
+    }
 }
 
 //action log
-const infoLog = document.getElementById("info-log");
 function updateInfoLog() {
     infoLog.textContent = "";
+    infoLog.scrollTop = infoLog.scrollHeight;
     let logText = [];
     for(let i = 0;i < enemies.length;i++){
-        logText.push(`${enemies[i].type} (Level ${enemies[i].level})`);
+        if(!isInvisible(enemies[i])){
+            logText.push(`${enemies[i].type} (Level ${enemies[i].level})`);
+        }
     }
     infoLog.textContent = logText.join("\n\n");
 }
@@ -537,69 +880,146 @@ function dungeonIntro(){
         startDungeon();
     },2000)
 }
+
 function dungeonIntroBar(){
+    actionBar.classList.remove("attack-selection-open");
     actionBar.textContent = "";
     actionBar.innerHTML = `
     <div class = "action-bar-row"><button onclick="attackEnemyBar();">1. Attack</button>
-    <button>2. Inventory</button>
-    <button>3. Actions</button></div>
+    <button onclick = "itemsBar();">2. Items</button>
+    <button onclick = "actionsBar();">3. Special Actions</button></div>
     <div class = "action-bar-row"><button onclick="movePlayerBar();">4. Move</button>
-    <button>5. Skip Turn</button>
-    <button>6. Exit dungeon</button></div>`;
-}
-
-function getLayout(canvas) {
-    const rows = tiles.length;
-    const cols = Math.max(...tiles.map(r => r.length));
-    const tileSize = Math.floor(Math.min(canvas.width / cols, canvas.height / rows));
-    const offsetX = Math.floor((canvas.width - tileSize * cols) / 2);
-    const offsetY = Math.floor((canvas.height - tileSize * rows) / 2);
-    return { rows, cols, tileSize, offsetX, offsetY };
+    <button onclick="enemyTurn();">5. Skip Turn</button>
+    <button onclick="exitDungeon();">6. Exit dungeon</button></div>`;
 }
 
 function attackEnemyBar() {
+    actionBar.classList.add("attack-selection-open");
     actionBar.textContent = "";
     actionBar.innerHTML = `
-    <div class = "action-bar-row"><button onclick="dungeonIntroBar()" id = "back-button" style = "top: 10px; left: 10px;">Back</button></div>
-    <div class = "action-bar-row"><p style = "font-size: 15px;position: absolute; top: 10px;">Click on an enemy to target it.</p></div>`;
+    <div class = "action-bar-row selection-header"><button onclick="dungeonIntroBar()" id = "back-button" style = "top: 10px; left: 10px;">Back</button></div>
+    <div class = "action-bar-row selection-header"><p style = "font-size: 15px;position: absolute; top: 10px;">Click on an enemy to attack.</p></div>
+    <div id = "attack-selection-container">
+        <div id = "display-enemy-info">
+            <div id = "enemy-info-name">Hover over an enemy to inspect it.</div>
+            <div class = "enemy-info-grid">
+                <div class = "enemy-info-stat">Level <span id = "enemy-info-level"></span></div>
+                <div class = "enemy-info-stat">Health <span id = "enemy-info-health"></span></div>
+                <div class = "enemy-info-stat">Damage <span id = "enemy-info-damage"></span></div>
+                <div class = "enemy-info-stat">Range <span id = "enemy-info-range"></span></div>
+            </div>
+            <div id = "enemy-info-description"></div>
+        </div>
+    </div>`;
 
     const selectionCanvas = document.createElement("canvas");
     selectionCanvas.id = "attack-selection-canvas";
-    actionBar.appendChild(selectionCanvas);        // attach FIRST
-    resizeCanvas(selectionCanvas);                 // now clientWidth/Height are real
+    const selectionContainer = document.getElementById("attack-selection-container");
+    const enemyInfoName = document.getElementById("enemy-info-name");
+    const enemyInfoLevel = document.getElementById("enemy-info-level");
+    const enemyInfoHealth = document.getElementById("enemy-info-health");
+    const enemyInfoDamage = document.getElementById("enemy-info-damage");
+    const enemyInfoRange = document.getElementById("enemy-info-range");
+    const enemyInfoDescription = document.getElementById("enemy-info-description");
+    selectionContainer.appendChild(selectionCanvas);
+    resizeCanvas(selectionCanvas);
 
     const sctx = selectionCanvas.getContext("2d");
     drawMap(sctx);
 
+    const { tileSize, offsetX, offsetY } = getLayout(selectionCanvas);
+    const range = player.range;
+
     //drawing player range
-    const range = convertRangeToNumber(player.weapon);
     sctx.fillStyle = "rgba(255, 0, 0, 0.3)";
     sctx.beginPath();
-    sctx.arc(player.x * getLayout(selectionCanvas).tileSize + getLayout(selectionCanvas).offsetX + getLayout(selectionCanvas).tileSize / 2, player.y * getLayout(selectionCanvas).tileSize + getLayout(selectionCanvas).offsetY + getLayout(selectionCanvas).tileSize / 2, range * getLayout(selectionCanvas).tileSize, 0, 2 * Math.PI);
+    sctx.arc(player.x * tileSize + offsetX + tileSize / 2, player.y * tileSize + offsetY + tileSize / 2, range * tileSize, 0, 2 * Math.PI);
     sctx.fill();
 
-    const { tileSize, offsetX, offsetY } = getLayout(selectionCanvas);
+    //highlight enemies that can be attacked
     sctx.fillStyle = "rgba(0, 255, 0, 0.5)";
     for (let i = 0; i < tiles.length; i++) {
         for (let j = 0; j < tiles[i].length; j++) {
-            if (tiles[i][j].contents.includes("enemy") && distance(player.x, player.y, j, i) <= convertRangeToNumber(player.weapon)) {
+            if (getVisibleEnemyAt(i, j) && distance(player.x, player.y, j, i) <= range) {
                 sctx.fillRect(offsetX + j * tileSize, offsetY + i * tileSize, tileSize, tileSize);
             }
         }
     }
 
-    // pick an enemy by clicking its tile
-    selectionCanvas.addEventListener("click", (e) => {
+    function getEnemyAtPointer(e) {
         const rect = selectionCanvas.getBoundingClientRect();
-        const j = Math.floor((e.clientX - rect.left - offsetX) / tileSize);
-        const i = Math.floor((e.clientY - rect.top - offsetY) / tileSize);
-        if (tiles[i]?.[j]?.contents.includes("enemy")&&distance(player.x, player.y, j, i) <= convertRangeToNumber(player.weapon)) {
-            console.log("selected enemy at", j, i);   // attack logic goes here
+        const canvasX = (e.clientX - rect.left) * selectionCanvas.width / rect.width;
+        const canvasY = (e.clientY - rect.top) * selectionCanvas.height / rect.height;
+        const j = Math.floor((canvasX - offsetX) / tileSize);
+        const i = Math.floor((canvasY - offsetY) / tileSize);
+        return getVisibleEnemyAt(i, j) ?? null;
+    }
+
+    function clearEnemyInfo() {
+        enemyInfoName.textContent = "Hover over an enemy to inspect it.";
+        enemyInfoLevel.textContent = "";
+        enemyInfoHealth.textContent = "";
+        enemyInfoDamage.textContent = "";
+        enemyInfoRange.textContent = "";
+        enemyInfoDescription.textContent = "";
+    }
+
+    selectionCanvas.addEventListener("mousemove", (e) => {
+        const target = getEnemyAtPointer(e);
+        if (!target) {
+            clearEnemyInfo();
+            return;
+        }
+
+        const damage = Array.isArray(target.damage)
+            ? `${target.damage[0]}d${target.damage[1]}${target.damage[2] >= 0 ? " + " : " - "}${Math.abs(target.damage[2])}`
+            : target.damage;
+        enemyInfoName.textContent = target.type;
+        enemyInfoLevel.textContent = target.level;
+        enemyInfoHealth.textContent = target.health;
+        enemyInfoDamage.textContent = target.attack + "(" + damage + ")";
+        enemyInfoRange.textContent = target.range;
+        enemyInfoDescription.textContent = allEnemyTypes[target.type].description || "";
+    });
+
+    selectionCanvas.addEventListener("mouseleave", clearEnemyInfo);
+
+    // Pick an enemy by clicking its tile.
+    selectionCanvas.addEventListener("click", (e) => {
+        if (player.actionPoints <= 0 || enemyTurnActive) return;
+        const target = getEnemyAtPointer(e);
+        if (target && distance(player.x, player.y, target.x, target.y) <= range) {
+            dealDamage(target, player);
+            drawMap(ctx,true);
+            player.actionPoints--;
+            updateSecondaryBar();
         }
     });
 }
 
+function itemsBar(){
+    actionBar.classList.remove("attack-selection-open");
+    actionBar.textContent = "";
+    actionBar.innerHTML = `
+    <div class = "action-bar-row"><button onclick="useItem('health-potion')">Health Potion</button>
+    <button onclick = "useItem('mana-potion')">Mana Potion</button></div>
+    <div class = "action-bar-row"><button onclick="useItem('antidote')">Antidote</button>
+    <button onclick = "useItem('elixir')">Elixir</button></div>
+    <button onclick = "dungeonIntroBar()" id = "back-button" style = "top: 10px; left: 10px;">Back</button>`;
+}
+
+function actionsBar(){
+    actionBar.classList.remove("attack-selection-open");
+    actionBar.textContent = "";
+    actionBar.innerHTML = `
+    <div class = "action-bar-row">
+    <button onclick="logInfo('You see ' + allRoomTypes[dungeon[dungeonLevel][0]].description);">Scan room</button>
+    </div>
+    <button onclick = "dungeonIntroBar()" id = "back-button" style = "top: 10px; left: 10px;">Back</button>`;
+}
+
 function movePlayerBar(){
+    actionBar.classList.remove("attack-selection-open");
     actionBar.textContent = "";
     actionBar.innerHTML = `
     <div class = "action-bar-row"><button onclick="movePlayer('up')">Up</button>
@@ -609,71 +1029,51 @@ function movePlayerBar(){
     <button onclick="dungeonIntroBar()" id = "back-button" style = "top: 10px; left: 10px;">Back</button>`;
 }
 
-//move da player
-function movePlayer(direction) {
-    let dx = 0;
-    let dy = 0;
+async function enemyTurn(){
+    //don't start a second turn on top of one that's running, or while changing floors
+    if (enemyTurnActive || isAdvancingFloor || !dungeonStarted) return;
+    enemyTurnActive = true;
 
-    switch (direction) {
-        case "up":
-            dy = -1;
-            break;
-        case "down":
-            dy = 1;
-            break;
-        case "left":
-            dx = -1;
-            break;
-        case "right":
-            dx = 1;
-            break;
+    try {
+        //make action bar not actioning
+        actionBar.classList.remove("attack-selection-open");
+        actionBar.textContent = "";
+        actionBar.innerHTML = "ENEMY TURN";
+        removeDeadEnemies();
+
+        await sleep(500);
+        await enemyAttack();
+    } finally {
+        enemyTurnActive = false;
+        player.actionPoints = 1; //refill only once the enemies are done
     }
 
-    const newX = player.x + dx;
-    const newY = player.y + dy;
-
-    if (newY >= 0 && newY < tiles.length && newX >= 0 && newX < tiles[newY].length) {
-        const targetTile = tiles[newY][newX];
-        if (targetTile.class === "floor" || targetTile.class === "spawn") {
-            if (targetTile.contents.length > 0) {
-                return; //no trampling other people, not nice
-            }
-            // Remove player from current tile
-            const currentTile = tiles[player.y][player.x];
-            const playerIndex = currentTile.contents.indexOf("player");
-            if (playerIndex > -1) {
-                currentTile.contents.splice(playerIndex, 1);
-            }
-
-            // Move player to new tile
-            targetTile.contents.push("player");
-            player.x = newX;
-            player.y = newY;
-
-            drawMap(ctx);
-            player.actionPoints--;
-            dungeonIntroBar();
-        }
+    //back to normal, unless the player died, left, or the floor changed meanwhile
+    if (player.health > 0 && !isAdvancingFloor && currentScene === "dungeon-scene" && dungeonStarted) {
+        dungeonIntroBar();
+        drawMap(ctx,true);
     }
 }
 
-//change scene
-function changeScene(scene) {
-    document.querySelectorAll('.scene').forEach(el => el.classList.add('hidden'));
-    document.getElementById(scene).classList.remove('hidden');
-    currentScene = scene;
-}
-
+//idk
 
 //changes secondary bar to show action points and bonus action points
+let lastSecondaryBarHTML = "";
 function updateSecondaryBar() {
     const secondaryBar = document.getElementById("secondary-bar");
-    if (secondaryBar) {
-        secondaryBar.innerHTML = `
+    if (!secondaryBar) return;
+
+    const d = allItems[player.weapon].damage;
+    const modifier = `${d[2] >= 0 ? "+" : "-"} ${Math.abs(d[2])}`;
+    const html = `
             <div id = "secondary-bar-row"><div id="action-points" class = "secondary-bar-item" >Action Points: ${player.actionPoints}</div><div id="bonus-action-points" class = "secondary-bar-item">Bonus Action Points: ${player.bonusActionPoints}</div></div>
-            <div id = "secondary-bar-row"><div id="health" class = "secondary-bar-item">Health: ${player.health}</div><div id="attack" class = "secondary-bar-item">Damage: ${allItems[player.weapon]?.damage || 0}</div></div>
+            <div id = "secondary-bar-row"><div id="health" class = "secondary-bar-item">Health: ${Math.max(0, player.health)}</div><div id="attack" class = "secondary-bar-item">Weapon Damage: ${d[0]}d${d[1]} ${modifier}</div></div>
         `;
-    }
+
+    //only touch the DOM when something actually changed (this runs every frame)
+    if (html === lastSecondaryBarHTML) return;
+    lastSecondaryBarHTML = html;
+    secondaryBar.innerHTML = html;
 }
 updateSecondaryBar();
 
@@ -686,8 +1086,25 @@ function draw(){
         case "dungeon-scene":
             updateSecondaryBar();
 
-            if(player.actionPoints <= 0){
+            if (!dungeonStarted || isAdvancingFloor) break;
 
+            if (player.health <= 0) {
+                changeScene("death-scene");
+                break;
+            }
+
+            if (enemies.length === 0) {
+                if (dungeonLevel >= dungeon.length - 1) {
+                    logInfo("You have reached the final floor of the dungeon.");
+                    changeScene("dungeon-end");
+                    return;
+                }
+                advanceToNextFloor();
+                break;
+            }
+
+            if (player.actionPoints <= 0 && !enemyTurnActive) {
+                enemyTurn();
             }
         break;
     }
