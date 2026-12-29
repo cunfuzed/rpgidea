@@ -16,6 +16,11 @@ h1{
     width: 100%;
     height: 100vh;
 }
+#death-scene {
+    background-color: black;
+    width: 100%;
+    height: 100vh;
+}
 #action-bar button {
     background-color: black;
     width: 30%;
@@ -65,12 +70,22 @@ h1{
     align-items: center;
     gap: 0;
 }
+#action-bar.attack-selection-open{
+    box-sizing: border-box;
+    width: min(94vw, 1200px);
+    height: 40vh;
+    top: 79%;
+}
 .action-bar-row{
     display: flex;
     justify-content: center;
     gap: 5px;
     width: 100%;
     height: 50%;
+}
+.action-bar-row.selection-header{
+    flex: 0 0 15%;
+    height: 15%;
 }
 .scene-change-button {
     padding: 10px 20px;
@@ -103,8 +118,12 @@ h1{
     height: 100%;
 }
 #attack-selection-canvas{
-    width: 100%;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
     height: 100%;
+    max-height: 100%;
+    cursor: crosshair;
 }
 #secondary-bar{
     box-sizing: border-box;
@@ -148,4 +167,49 @@ h1{
     overflow-x: hidden;
     overflow-y: auto;
     padding: 5px;
+}
+#attack-selection-container{
+    flex: 1 1 auto;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    max-height: 100%;
+    display: flex;
+    align-items: stretch;
+    gap: 10px;
+    overflow: hidden;
+}
+#display-enemy-info{
+    box-sizing: border-box;
+    flex: 0 0 30%;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    overflow-y: auto;
+    border: 2px solid white;
+    border-radius: 5px;
+    padding: 8px;
+    color: white;
+    font: 14px/1.4 Arial, sans-serif;
+    overflow-wrap: anywhere;
+}
+#enemy-info-name{
+    font-weight: bold;
+}
+.enemy-info-grid{
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+}
+.enemy-info-stat{
+    box-sizing: border-box;
+    min-width: 0;
+    border: 1px solid white;
+    border-radius: 3px;
+    padding: 4px;
+    overflow-wrap: anywhere;
+}
+#enemy-info-description{
+    font-size: 12px;
 }
