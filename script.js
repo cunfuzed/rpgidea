@@ -118,7 +118,7 @@ let allItems = {
         damage: [0,0,0],
         health: Infinity,
         triggerable: false,
-        effects: ["evasion",0.01,1,0],
+        effects: ["evasion",1,Infinity,0.01],
         description: "A mysterious relic, giving you insights on the future"
     },
     "thorn vines":{
@@ -323,6 +323,7 @@ let player = new Player(1, "squire", "rusted sword");
 /*---------------------------------------------------------------------------------*/
 /*----------------------------------- FUNCTIONS -----------------------------------*/
 /*---------------------------------------------------------------------------------*/
+
 
 /* RNG functions */
 
@@ -708,6 +709,22 @@ function healPlayer(amount) {
     player.health = Math.min(player.maxHealth, player.health + amount);
 }
 
+//passive relics
+function applyPassiveRelics() {
+    for (const relic of player.relics) {
+        if (relic.type === "passive") {
+            // apply the passive effect here
+            switch (relic.name) {
+                case "waste":
+                    player.effects.push([relic.effects]);
+                break;
+                case "ancient relic"
+
+            }
+        }
+    }
+}
+
 
 //poison ticks at the start of each enemy turn: effect is [name, strength, turnsLeft, chance]
 function tickPoison() {
@@ -768,10 +785,10 @@ function Enemy(type,level, faction){
     //from the other object
     this.biome = allEnemyTypes[type].biome;
     if(level > 1){
-        this.health = allEnemyTypes[type].health * (3 * (level-1));
+        this.health = allEnemyTypes[type].health * (2 * (level-1));
         this.damage = allEnemyTypes[type].damage;
-        this.attack = level*3;
-        this.weight = allEnemyTypes[type].weight * (3 * (level-1));
+        this.attack = level * 2;
+        this.weight = allEnemyTypes[type].weight * (2 * (level-1));
         this.range = allEnemyTypes[type].range + (0.1 * (level-1));
     }
     else{
@@ -963,11 +980,11 @@ let premadeLayouts = [
         ],
         [
             ["e","e","e","e","w","w","w","w","w","w","w","w","w","w","e","e","e","e"],
-            ["e","e","e","e","w","0","0","w","0","w","0","0","0","w","e","e","e","e"],
-            ["e","e","e","e","w","0","0","w","0","w","0","0","0","w","w","e","e","e"],
+            ["e","e","e","e","w","0","0","0","0","w","0","0","0","w","e","e","e","e"],
+            ["e","e","e","e","w","0","0","0","0","w","0","0","w","w","w","e","e","e"],
             ["e","e","e","e","w","0","0","0","0","0","0","0","0","s","w","e","e","e"],
-            ["e","e","e","e","w","0","0","w","0","w","0","0","0","w","w","e","e","e"],
-            ["e","e","e","e","w","0","0","w","0","w","0","0","0","w","e","e","e","e"],
+            ["e","e","e","e","w","0","0","0","0","w","0","0","w","w","w","e","e","e"],
+            ["e","e","e","e","w","0","0","0","0","w","w","0","0","w","e","e","e","e"],
             ["e","e","e","e","w","w","w","w","w","w","w","w","w","w","e","e","e","e"],
         ],
     ],
@@ -1460,8 +1477,7 @@ function describeItem(name) {
         const d = item.damage;
         stats = ` (${d[0]}d${d[1]}${d[2] >= 0 ? "+" : "-"}${Math.abs(d[2])}, ${item.type})`;
     }
-    const hint = getItemKind(name) ? " [click to equip]" : "";
-    return `${name}${stats}: ${item.description}${hint}`;
+    return `${name}${stats}: ${item.description}`;
 }
 
 function setInventoryMessage(text) {
@@ -1484,7 +1500,7 @@ function updateEquipmentUI() {
         const locked = !unlockedSlots.has(slot);
         el.classList.toggle("locked", locked);
         el.innerHTML = `<span class="slot-label">${def.label}</span>` + (locked
-            ? `<span class="lock-icon">🔒</span>`
+            ? `<span class="lock-icon"></span>`
             : `<span class="slot-item">${player.equipment[slot] ?? "Empty"}</span>`);
     });
 }
