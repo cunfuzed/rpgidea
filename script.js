@@ -718,8 +718,9 @@ function applyPassiveRelics() {
                 case "waste":
                     player.effects.push([relic.effects]);
                 break;
-                case "ancient relic"
-
+                case "ancient relic":
+                    player.effects.push([relic.effects]);
+                break;
             }
         }
     }
