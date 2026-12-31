@@ -23,13 +23,34 @@
     </div>
     <div id = "death-scene" class = "scene hidden">
         <h1 style="position: absolute; top: 5%; left: 30%; color: white;">You Ded</h1>
+        <button class = "scene-change-button" onclick = "changeScene('hub-scene');" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background-color: #ffffff;">Return to Hub</button>
     </div>
     <div id = "inventory-scene" class = "scene hidden">
+        <button class = "scene-change-button" onclick = "changeScene('hub-scene');" style="position: absolute; top: 3%; left: 3%; background-color: #ffffff;">Back</button>
         <div id = "inventory-matrix">
             <canvas id = "inventory-canvas"></canvas>
+            <div id = "equipment-panel">
+                <div class = "equipment-heading">Weapons</div>
+                <div class = "equipment-row">
+                    <div class = "equipment-slot" data-slot = "main-weapon"><span class = "slot-label">Main</span></div>
+                    <div class = "equipment-slot locked" data-slot = "secondary-weapon"><span class = "slot-label">Secondary</span><span class = "lock-icon"></span></div>
+                    <div class = "equipment-slot locked" data-slot = "range-weapon"><span class = "slot-label">Range</span><span class = "lock-icon"></span></div>
+                </div>
+                <div class = "equipment-heading">Artifacts</div>
+                <div class = "equipment-row">
+                    <div class = "equipment-slot" data-slot = "relic-1"><span class = "slot-label">Relic</span></div>
+                    <div class = "equipment-slot locked" data-slot = "relic-2"><span class = "slot-label">Relic</span><span class = "lock-icon"></span></div>
+                    <div class = "equipment-slot locked" data-slot = "relic-3"><span class = "slot-label">Relic</span><span class = "lock-icon"></span></div>
+                </div>
+                <div class = "equipment-heading">Armor</div>
+                <div class = "equipment-row">
+                    <div class = "equipment-slot" data-slot = "helmet"><span class = "slot-label">Helmet</span></div>
+                    <div class = "equipment-slot" data-slot = "armor"><span class = "slot-label">Chestplate</span><span class = "lock-icon"></span></div>
+                    <div class = "equipment-slot" data-slot = "boots"><span class = "slot-label">Boots</span><span class = "lock-icon"></span></div>
+                </div>
+            </div>
         </div>
     </div>
-
 	<script src = "script.js"></script>
 </body>
 </html>
