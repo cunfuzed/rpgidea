@@ -8,9 +8,10 @@
 </head>
 <body>
     <div id = "hub-scene" class = "scene">
-        <h1 style="position: absolute; top: 5%; left: 30%; color: white;">RPG IDEA</h1>
+        <h1 style="position: absolute; top: 5%; left: 50%; transform: translateX(-50%); color: white;">RPG IDEA</h1>
         <button class = "scene-change-button" onclick = "changeScene('dungeon-scene'); actionBar.textContent = 'Dungeon: '+dungeonType; dungeonIntro();" style="position: absolute; top: 20%; right: 10%; background-color: #ffffff;">Start Dungeon</button>
         <button class = "scene-change-button" onclick = "changeScene('inventory-scene');" style="position: absolute; top: 30%; right: 10%; background-color: #ffffff;">Open Inventory</button>
+        <button class = "scene-change-button" onclick = "changeScene('archetype-selection-scene');" style="position: absolute; top: 40%; right: 10%; background-color: #ffffff;">Change Archetype</button>
     </div>
     <div id = "dungeon-scene" class = "scene hidden">
         <div id = "secondary-bar">
@@ -49,6 +50,34 @@
                     <div class = "equipment-slot" data-slot = "boots"><span class = "slot-label">Boots</span><span class = "lock-icon"></span></div>
                 </div>
             </div>
+        </div>
+    </div>
+    <div id="archetype-selection-scene" class="scene hidden" style = "height: 200vh">
+        <div class="archetype-selection-row"><h1>Select Archetype</h1></div>
+        <div class="archetype-selection-row">
+            <h2>Common</h2>
+            <button class="archetype-basic-card" onclick="selectArchetype('squire');">Squire</button>
+            <button class="archetype-basic-card" onclick="selectArchetype('archer');">Archer</button>
+            <button class="archetype-basic-card" onclick="alert('Adding this when multiplayer, otherwise useless')">Medic</button>
+        </div>
+        <div class="archetype-selection-row">
+            <h2>Uncommon</h2>
+            <button class="archetype-uncommon-card" onclick="selectArchetype('warlock');">Warlock</button>
+            <button class="archetype-uncommon-card" onclick="selectArchetype('knight');">Knight</button>
+            <button class="archetype-uncommon-card" onclick="selectArchetype('rogue');">Rogue</button>
+            <button class="archetype-uncommon-card" onclick="selectArchetype('wizard');">Wizard</button>
+            <button class="archetype-uncommon-card" onclick="selectArchetype('barbarian');">Barbarian</button>
+        </div>
+        <div class="archetype-selection-row">
+            <h2>Rare</h2>
+            
+        </div>
+        <div class="archetype-selection-row">
+            <h2>Epic</h2>
+        </div>
+        <div class="archetype-selection-row">
+            <h2>Legendary</h2>
+            <button class="archetype-legendary-card" onclick="alert('He\'s busy defending Tom Robinson right now')">Atticus Finch</button>
         </div>
     </div>
 	<script src = "script.js"></script>
