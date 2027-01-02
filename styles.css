@@ -6,17 +6,7 @@ h1{
     font-family: Arial, sans-serif;
     font-size: 48px;
 }
-#hub-scene { 
-    background-color: rgb(0, 0, 0); 
-    width: 100%; 
-    height: 100vh; 
-}
-#dungeon-scene {
-    background-color: black;
-    width: 100%;
-    height: 100vh;
-}
-#death-scene {
+.scene {
     background-color: black;
     width: 100%;
     height: 100vh;
@@ -280,4 +270,102 @@ h1{
 }
 .lock-icon {
     font-size: 24px;
+}
+
+/*archetype selection styles*/
+/* Archetype selection styles */
+#archetype-selection-scene {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 40px;
+}
+
+#archetype-selection-scene h2 {
+    color: white;
+    margin: 0;
+    text-align: center;
+    font-family: Arial, sans-serif;
+}
+
+#archetype-selection-scene h1 {
+    color: white;
+    margin: 0;
+    text-align: center;
+}
+
+.archetype-selection-row {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 20px;
+    flex-wrap: wrap;
+}
+
+.archetype-basic-card {
+    border: 3px solid white;
+    text-align: center;
+    padding: 10px;
+    background-color: black;
+    color: white;
+    font-family: Arial, sans-serif;
+    width: 160px;
+    height: 200px;
+    font-size: 24px;
+}
+
+.archetype-basic-card:hover {
+    border-color: #646464;
+    cursor: pointer;
+}
+
+.archetype-uncommon-card {
+    border: 3px solid #0dff00;
+    text-align: center;
+    padding: 10px;
+    background-color: black;
+    color: rgb(255, 255, 255);
+    font-family: Arial, sans-serif;
+    width: 160px;
+    height: 200px;
+    font-size: 24px;
+}
+
+.archetype-uncommon-card:hover {
+    border-color: #046b00;
+    cursor: pointer;
+}
+
+.archetype-rare-card {
+    border: 3px solid #0000ff;
+    text-align: center;
+    padding: 10px;
+    background-color: black;
+    color: rgb(255, 255, 255);
+    font-family: Arial, sans-serif;
+    width: 160px;
+    height: 200px;
+    font-size: 24px;
+}
+
+.archetype-rare-card:hover {
+    border-color: #000066;
+    cursor: pointer;
+}
+.archetype-legendary-card {
+    border: 3px solid #eeff00;
+    text-align: center;
+    padding: 10px;
+    background-color: black;
+    color: rgb(255, 255, 255);
+    font-family: Arial, sans-serif;
+    width: 160px;
+    height: 200px;
+    font-size: 24px;
+}
+
+.archetype-legendary-card:hover {
+    border-color: #899e00;
+    cursor: pointer;
 }
