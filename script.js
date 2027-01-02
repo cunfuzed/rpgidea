@@ -23,6 +23,7 @@
 /*Constant HTML elements*/
 const actionBar = document.getElementById("action-bar");
 const infoLog = document.getElementById("info-log");
+const secondaryBar = document.getElementById("secondary-bar");
 
 
 /* Dungeon and loot related variables*/
@@ -47,6 +48,20 @@ let allItems = {
         damage: [1,4,0],
         health: 5,
         description: "a sword that has seen better days",
+    },
+    "health-potion": {
+        type: "utility",
+        class: "consumable",
+        damage: [0,0,0],
+        health: 1,
+        description: "Restores health by d10+5 points",
+    },
+    "mana-potion": {
+        type: "utility",
+        class: "consumable",
+        damage: [0,0,0],
+        health: 1,
+        description: "Restores mana by d10 points",
     },
     "broken pipe": {
         type: "medium-range",
@@ -138,6 +153,9 @@ let allItems = {
     }
 };
 
+//how far each weapon type reaches, in tiles. Anything not listed here reaches 1.5.
+const RANGE_BY_TYPE = { "close-range": 2, "medium-range": 3, "long-range": 4 };
+
 //dungeons
 let dungeon = [];
 let dungeonType = "forest";
@@ -173,6 +191,7 @@ let allEnemyTypes = {
         damage: [1,3,0],
         range: 1.5,
         health: 5,
+        armor: 0,
         weight: 1,
         drops: [["money",1],["slime staff",0.001]],
         description: "The classic blob of gelatinous goo, which comes in one color and one color only: Invisible!"
@@ -182,6 +201,7 @@ let allEnemyTypes = {
         damage: [1,4,-1],
         range: 1.5,
         health: 10,
+        armor: 0,
         weight: 2,
         drops: [["money",1]],
         description: "A sentient shrub (or so according to a DnD website I found)",
@@ -229,64 +249,85 @@ let allArchetypes = {
     "squire": {
         health: 100,
         attack: 1,
-        defense: 5,
-        luck: 1,
+        defense: 0.1,
+        luck: 1.3,
+        description: "A novice warrior, learning the basics of combat and survival.",
     },
     "knight": {
-        health: 150,
-        attack: 2,
-        defense: 10,
+        health: 130,
+        attack: 1.2,
+        defense: 0.4,
         luck: 1,
+        description: "A heavily armored warrior, excelling in defense and close combat.",
     },
     "archer": {
         health: 80,
         attack: 1,
-        defense: 3,
+        defense: 0.01,
         luck: 1,
+        description: "A skilled archer, adept at ranged combat and precision strikes.",
     },
-    "assassin": {
+    "rogue": {
         health: 70,
-        attack: 2.5,
-        defense: 2,
+        attack: 1.5,
+        defense: 0.05,
         luck: 0.9,
+        description: "A stealthy thief, excelling in precision and surprise attacks.",
     },
     "wizard": {
         health: 60,
-        attack: 2,
-        defense: 1,
+        attack: 1.2,
+        defense: 0.02,
         luck: 1.1,
+        description: "A disciple of arcane magic, wielding powerful spells and mystical knowledge.",
     },
     "warlock": {
-        health: 90,
-        attack: 4,
-        defense: 1,
+        health: 80,
+        attack: 2,
+        defense: 0.05,
         luck: 1.0,
+        description: "A master of magic, wielding even more powerful spells",
     },
-};
+    "barbarian": {
+        health: 120,
+        attack: 1,
+        defense: 0.05,
+        luck: 0.8,
+        description: "A fierce warrior, relies on his rage to overpower opponents in combat.",
+    },
+};//no autofill, we are NOT adding the cleric. EVER.
+
+//copies an archetype's stats onto a player (used when creating one and when changing archetype)
+function applyArchetypeStats(entity) {
+    const stats = allArchetypes[entity.archetype];
+    entity.maxHealth = stats.health;
+    entity.health = stats.health;
+    entity.attack = stats.attack;
+    entity.defense = stats.defense;
+    entity.luck = stats.luck;
+}
+
+//changes the weapon an entity attacks with (and the damage and range that come with it)
+function setMainWeapon(entity, name) {
+    entity.weapon = name;
+    entity.weaponData = allItems[name];
+    entity.damage = allItems[name].damage;
+    entity.range = convertRangeToNumber(name);
+}
 
 function Player(level, archetype, weapon) {
     this.level = level;
     this.archetype = archetype;
-    this.weapon = weapon;
-    this.weaponData = allItems[weapon];
     this.faction = "player";
     this.type = "Player";
-
-    const stats = allArchetypes[archetype];
-    this.maxHealth = stats.health;
-    this.health = stats.health;
-    this.damage = this.weaponData.damage;
-    this.attack = stats.attack;
-    this.range = convertRangeToNumber(weapon);
-    this.defense = stats.defense;
-    this.luck = stats.luck;
+    applyArchetypeStats(this);
+    setMainWeapon(this, weapon);
 
     this.effects = [];
     this.x = 0;
     this.y = 0;
     this.experience = 0;
     this.money = 0;
-    this.level = 1;
     this.actionPoints = 1;
     this.specialActionPoints = 1;
 
@@ -300,7 +341,7 @@ function Player(level, archetype, weapon) {
         "relic-3": null,
     };
     this.relicEffects = {}; //slot name -> the effect entry that slot's relic added to this.effects
-    this.cooldowns = {};
+    this.cooldowns = {};    //item name -> enemy turns left until it can be used again
 }
 
 //equipment slots. Only the slots in unlockedSlots can be used; add to it to unlock more later.
@@ -332,6 +373,39 @@ function diceRoll(number){
     return Math.floor(Math.random() * number) + 1;
 }
 
+//rolls dice notation: [number of dice, number of sides, modifier]
+function rollDice([count, sides, modifier = 0]) {
+    let total = modifier;
+    for (let i = 0; i < count; i++) total += diceRoll(sides);
+    return total;
+}
+
+//dice notation as text, e.g. "2d3 + 1". Plain numbers are shown as they are.
+function formatDice(dice) {
+    if (!Array.isArray(dice)) return String(dice);
+    const [count, sides, modifier = 0] = dice;
+    return `${count}d${sides} ${modifier >= 0 ? "+" : "-"} ${Math.abs(modifier)}`;
+}
+
+//rolls a [[name, chance], ...] table and returns the names that came up.
+//Used for room loot and enemy drops; luck (default 1) nudges the chances.
+function rollTable(table, luck = 1) {
+    return table
+        .filter(([, chance]) => Math.random() < Math.min(1, chance * luck))
+        .map(([name]) => name);
+}
+
+//picks one name from a [[name, weight], ...] table, heavier weights more likely
+function pickWeighted(table) {
+    const total = table.reduce((sum, entry) => sum + entry[1], 0);
+    let roll = Math.random() * total;
+    for (const [name, weight] of table) {
+        roll -= weight;
+        if (roll < 0) return name;
+    }
+    return table[table.length - 1][0];
+}
+
 //give money to player
 function giveMoney(level, weight) {
     const amount = diceRoll(Math.max(1, Math.floor(level * weight)));
@@ -352,22 +426,15 @@ function giveItem(name) {
     return true;
 }
 
-//picks an item from that thing [item, weight]
-function pickWeighted(table) {
-    const total = table.reduce((sum, entry) => sum + entry[1], 0);
-    let roll = Math.random() * total;
-    for (const [name, weight] of table) {
-        roll -= weight;
-        if (roll < 0) return name;
-    }
-    return table[table.length - 1][0];
+//is this item in the inventory? Pass true to also count what's currently equipped.
+function hasItem(name, includeEquipped = false) {
+    return inventory.includes(name)
+        || (includeEquipped && Object.values(player.equipment).includes(name));
 }
 
 //drops for an enemy
 function rollDrops(enemy) {
-    for (const [name, chance] of enemy.drops ?? []) {
-        // player luck nudges the odds; a chance of 1 always drops
-        if (Math.random() >= Math.min(1, chance * (player.luck ?? 1))) continue;
+    for (const name of rollTable(enemy.drops ?? [], player.luck)) {
         if (name === "money") {
             giveMoney(enemy.level, enemy.weight);
         } else {
@@ -387,20 +454,11 @@ function collectRoomLoot() {
     for (const name of loot) giveItem(name);
 }
 
-/* Functions for attacking */
+/* Map and entity helpers */
 
 //converting range of weapons to number for range
-function convertRangeToNumber(weaponType){
-    switch(allItems[weaponType]?.type){
-        case "close-range":
-            return 2;
-        case "medium-range":
-            return 3;
-        case "long-range":
-            return 4;
-        default:
-            return 1.5;
-    }
+function convertRangeToNumber(weaponName){
+    return RANGE_BY_TYPE[allItems[weaponName]?.type] ?? 1.5;
 }
 
 //distance between two points
@@ -419,6 +477,48 @@ function getVisibleEnemyAt(i, j) {
     return e && !isInvisible(e) ? e : undefined;
 }
 
+//every enemy within `range` tiles of the player (optionally only the ones the player can see)
+function getEnemiesInRange(range, visibleOnly = false) {
+    return enemies.filter(e =>
+        distance(player.x, player.y, e.x, e.y) <= range && (!visibleOnly || !isInvisible(e)));
+}
+
+//can `self` stand on tile (x, y)? Floor or spawn, and nobody else there.
+function isWalkable(x, y, self = null) {
+    const tile = tiles[y]?.[x];
+    return !!tile && (tile.class === "floor" || tile.class === "spawn") && tile.contents.every(c => c === self);
+}
+
+//takes an entity off the tile it's standing on
+function removeFromTile(entity) {
+    const tile = tiles[entity.y]?.[entity.x];
+    const idx = tile ? tile.contents.indexOf(entity) : -1;
+    if (idx > -1) tile.contents.splice(idx, 1);
+}
+
+//moves an entity (player or enemy) to another tile
+function moveEntity(entity, newX, newY) {
+    removeFromTile(entity);
+    tiles[newY][newX].contents.push(entity);
+    entity.x = newX;
+    entity.y = newY;
+}
+
+/* Damage, healing and effects */
+
+//takes health off anything, and logs it. `source` is who or what caused it.
+function applyDamage(target, amount, source) {
+    const dealt = Math.max(0, Math.round(amount));
+    target.health -= Math.round(dealt * (1 - (target.armor ?? 0)));
+    logInfo(`${source} dealt ${dealt} damage to ${target.type}`);
+    return dealt;
+}
+
+//heals anything that has a maxHealth
+function heal(entity, amount) {
+    entity.health = Math.min(entity.maxHealth ?? Infinity, entity.health + amount);
+}
+
 //returns true if an attack happened
 function dealDamage(reciever, sender){
     //out of range: enemies walk toward their target, everyone else does nothing
@@ -429,32 +529,76 @@ function dealDamage(reciever, sender){
         return false;
     }
 
-    let damage;
-    if (Array.isArray(sender.damage)) {
-        //dice damage
-        damage = 0;
-        for (let i = 0; i < sender.damage[0]; i++) {
-            damage += diceRoll(sender.damage[1]);
-        }
-        damage += sender.damage[2] ?? 0;
-    } else {
-        damage = sender.damage;
-    }
-    const finalDamage = Math.max(0, Math.round(damage * (sender.attack ?? 1)));
-    reciever.health -= finalDamage;
-    logInfo(`${sender.type} dealt ${finalDamage} damage to ${reciever.type}`);
+    const roll = Array.isArray(sender.damage) ? rollDice(sender.damage) : sender.damage;
+    applyDamage(reciever, roll * (sender.attack ?? 1), sender.type);
 
-    if (sender.onTakeDamage) {
-        sender.onTakeDamage(reciever);
-    }
-    if (reciever.onTakeDamage) {
-        reciever.onTakeDamage(sender);
-    }
+    sender.onTakeDamage?.(reciever);
+    reciever.onTakeDamage?.(sender);
 
     if (reciever.faction === "enemy") {
         removeDeadEnemies();
     }
     return true;
+}
+
+//what each kind of effect does. Effects are [name, strength, turnsLeft, chance].
+//timed: counts down once per enemy turn and is removed when it runs out
+//onTick: runs every turn it's active
+//Effects not listed here (Invisible, relic passives...) are left alone.
+const EFFECT_TYPES = {
+    poison: {
+        timed: true,
+        onTick(entity, [, strength]) { applyDamage(entity, 3 * strength, "Poison"); },
+    },
+    rage: {
+        timed: true,
+        onApply(entity)   { entity.attack = (entity.attack ?? 1) * 2; },
+        onWearOff(entity) { entity.attack = (entity.attack ?? 1) / 2; },
+    },
+};
+
+//gives an entity an effect (and runs its onApply, if it has one)
+function addEffect(entity, effect) {
+    entity.effects.push(effect);
+    EFFECT_TYPES[effect[0]]?.onApply?.(entity, effect);
+}
+
+//takes an effect off an entity (and runs its onWearOff, so stat changes are undone)
+function removeEffect(entity, effect) {
+    const idx = entity.effects.indexOf(effect);
+    if (idx > -1) entity.effects.splice(idx, 1);
+    EFFECT_TYPES[effect[0]]?.onWearOff?.(entity, effect);
+}
+
+//everything that counts down once per enemy turn, for any entity: effects AND cooldowns
+function tickTimers(entity) {
+    for (let i = entity.effects.length - 1; i >= 0; i--) {
+        const effect = entity.effects[i];
+        const type = EFFECT_TYPES[effect[0]];
+        if (!type?.timed) continue;
+        type.onTick?.(entity, effect);
+        if (--effect[2] <= 0) removeEffect(entity, effect);
+    }
+    if (entity.cooldowns) {
+        for (const name in entity.cooldowns) {
+            if (--entity.cooldowns[name] <= 0) delete entity.cooldowns[name];
+        }
+    }
+}
+function isInvisible(entity) {
+    return entity.effects.some(e => e[0] === "Invisible");
+}
+
+//removes every dead enemy from the enemies array and from the map
+function removeDeadEnemies() {
+    for (let i = enemies.length - 1; i >= 0; i--) {
+        const e = enemies[i];
+        if (e.health > 0) continue;
+        removeFromTile(e);
+        enemies.splice(i, 1);
+        logInfo(`${e.type} was defeated`);
+        rollDrops(e);
+    }
 }
 
 //enemy pathfinding (credit to copilot cuz i lack the braincells)
@@ -464,11 +608,7 @@ function enemyPathfinding(enemy, target) {
         [-1, 0],            [1, 0],
         [-1, 1],  [0, 1],  [1, 1],
     ];
-    const isWalkable = (x, y) => {
-        const tile = tiles[y]?.[x];
-        return tile && (tile.class === "floor" || tile.class === "spawn") &&
-            (x === enemy.x && y === enemy.y || tile.contents.length === 0);
-    };
+    const canWalk = (x, y) => isWalkable(x, y, enemy);
     const queue = [{ x: enemy.x, y: enemy.y, firstStep: null }];
     const visited = new Set([`${enemy.x},${enemy.y}`]);
 
@@ -478,21 +618,16 @@ function enemyPathfinding(enemy, target) {
             const x = current.x + stepX;
             const y = current.y + stepY;
             const key = `${x},${y}`;
-            if (visited.has(key) || !isWalkable(x, y)) continue;
+            if (visited.has(key) || !canWalk(x, y)) continue;
 
             if (stepX !== 0 && stepY !== 0 &&
-                (!isWalkable(current.x + stepX, current.y) ||
-                 !isWalkable(current.x, current.y + stepY))) continue;
+                (!canWalk(current.x + stepX, current.y) ||
+                 !canWalk(current.x, current.y + stepY))) continue;
 
             visited.add(key);
             const firstStep = current.firstStep || { x, y };
             if (distance(x, y, target.x, target.y) <= enemy.range) {
-                const currentTile = tiles[enemy.y][enemy.x];
-                const enemyIndex = currentTile.contents.indexOf(enemy);
-                if (enemyIndex > -1) currentTile.contents.splice(enemyIndex, 1);
-                tiles[firstStep.y][firstStep.x].contents.push(enemy);
-                enemy.x = firstStep.x;
-                enemy.y = firstStep.y;
+                moveEntity(enemy, firstStep.x, firstStep.y);
                 return;
             }
 
@@ -500,6 +635,17 @@ function enemyPathfinding(enemy, target) {
         }
     }
 }
+
+
+/* Player statistics and abilities*/
+
+//archetype selection
+function selectArchetype(archetype) {
+    player.archetype = archetype;
+    applyArchetypeStats(player);
+    changeScene('hub-scene');
+}
+
 
 /* Some helper functions*/
 
@@ -514,25 +660,6 @@ function sleep(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-//effect helpers
-function isInvisible(entity) {
-    return entity.effects.some(e => e[0] === "Invisible");
-}
-
-//removes every dead enemy from the enemies array and from the map
-function removeDeadEnemies() {
-    for (let i = enemies.length - 1; i >= 0; i--) {
-        const e = enemies[i];
-        if (e.health > 0) continue;
-        const tile = tiles[e.y]?.[e.x];
-        const idx = tile ? tile.contents.indexOf(e) : -1;
-        if (idx > -1) tile.contents.splice(idx, 1);
-        enemies.splice(i, 1);
-        logInfo(`${e.type} was defeated`);
-        rollDrops(e);
-    }
-}
-
 //gaussian > normal?
 function gaussianRandom(mean, stdev) {
     const u = 1 - Math.random();
@@ -543,78 +670,43 @@ function gaussianRandom(mean, stdev) {
 
 //change scene
 function changeScene(scene) {
-    document.querySelectorAll('.scene').forEach(el => el.classList.add('hidden'));
-    let el = document.getElementById(scene);
-
-    //there's no death scene in the html yet, so make one
-    if (!el && scene === "death-scene") {
-        el = document.createElement("div");
-        el.id = "death-scene";
-        el.className = "scene";
-        el.style.cssText = "background:black;color:white;width:100%;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;font-family:Arial,sans-serif;font-size:48px;";
-        el.innerHTML = `YOU DIED<button onclick="location.reload()" style="font-size:20px;padding:10px 20px;cursor:pointer;">Try again</button>`;
-        document.body.appendChild(el);
-    }
+    const el = document.getElementById(scene);
     if (!el) {
         console.error(`changeScene: no element with id "${scene}"`);
         return;
     }
+    document.querySelectorAll('.scene').forEach(s => s.classList.add('hidden'));
     currentScene = scene;
     el.classList.remove('hidden');
     if (scene === "inventory-scene") drawInventory();
 }
 
+//replaces what's in the action bar. `selection` turns on the big layout used when picking an enemy.
+function setActionBar(html, { selection = false } = {}) {
+    actionBar.classList.toggle("attack-selection-open", selection);
+    actionBar.innerHTML = html;
+}
+
+const BACK_BUTTON = `<button onclick="dungeonIntroBar()" id="back-button" style="top: 10px; left: 10px;">Back</button>`;
+
 
 /* Actions */
 
+const DIRECTIONS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+
 //move da player
 function movePlayer(direction) {
-    if (player.actionPoints <= 0 || enemyTurnActive) return;
+    if (player.actionPoints <= 0 || enemyTurnActive || !DIRECTIONS[direction]) return;
 
-    let dx = 0;
-    let dy = 0;
-
-    switch (direction) {
-        case "up":
-            dy = -1;
-            break;
-        case "down":
-            dy = 1;
-            break;
-        case "left":
-            dx = -1;
-            break;
-        case "right":
-            dx = 1;
-            break;
-    }
-
+    const [dx, dy] = DIRECTIONS[direction];
     const newX = player.x + dx;
     const newY = player.y + dy;
+    if (!isWalkable(newX, newY, player)) return; //walls, and no trampling other people, not nice
 
-    if (newY >= 0 && newY < tiles.length && newX >= 0 && newX < tiles[newY].length) {
-        const targetTile = tiles[newY][newX];
-        if (targetTile.class === "floor" || targetTile.class === "spawn") {
-            if (targetTile.contents.length > 0) {
-                return; //no trampling other people, not nice
-            }
-            // Remove player from current tile
-            const currentTile = tiles[player.y][player.x];
-            const playerIndex = currentTile.contents.indexOf(player);
-            if (playerIndex > -1) {
-                currentTile.contents.splice(playerIndex, 1);
-            }
-
-            // Move player to new tile
-            targetTile.contents.push(player);
-            player.x = newX;
-            player.y = newY;
-
-            drawMap(ctx,true);
-            player.actionPoints--;
-            dungeonIntroBar();
-        }
-    }
+    moveEntity(player, newX, newY);
+    drawMap(ctx,true);
+    player.actionPoints--;
+    dungeonIntroBar();
 }
 
 //gets the player ready for a new run. Keeps what they own (equipment, money, xp).
@@ -625,122 +717,126 @@ function resetPlayerForRun() {
     player.x = 0;
     player.y = 0;
     player.cooldowns = {};
-    //drop temporary effects, but keep the ones equipped relics are giving
-    player.effects = Object.values(player.relicEffects);
+    //end every temporary effect properly (so e.g. rage's attack boost is undone),
+    //but keep the ones equipped relics are giving
+    const relicEffects = Object.values(player.relicEffects);
+    for (const effect of [...player.effects]) {
+        if (!relicEffects.includes(effect)) removeEffect(player, effect);
+    }
 }
 
-//leave the dungeon and reset the run
-function exitDungeon() {
+//wipes the current run (dungeon, enemies, player state). Used when leaving and when dying.
+function resetRun() {
     dungeonStarted = false;
     currentDifficulty = 1;
     dungeonLevel = 0;
     generateDungeon();
     enemies = [];
     resetPlayerForRun();
+}
+
+//leave the dungeon
+function exitDungeon() {
+    resetRun();
     changeScene("hub-scene");
 }
 
-//uses an item
+//what each usable item does. Return true if it was used, false if nothing happened.
+const ITEM_USES = {
+    "health-potion": () => {
+        if (!hasItem("health-potion")) {
+            logInfo('You do not have a Health Potion.');
+            return false;
+        }
+        inventory.splice(inventory.indexOf("health-potion"), 1); // consume the item
+        heal(player, diceRoll(10) + 5);
+        logInfo('You used a Health Potion and restored some health.');
+        return true;
+    },
+    "mana-potion": () => {
+        if (!hasItem("mana-potion")) {
+            logInfo('You do not have a Mana Potion.');
+            return false;
+        }
+        inventory.splice(inventory.indexOf("mana-potion"), 1); // consume the item
+        player.mana = diceRoll(10);
+        logInfo('You used a Mana Potion and restored your mana.');
+        return true;
+    },
+    "mushroom": () => {
+        heal(player, diceRoll(5) + 2);
+        logInfo('You ate a Mushroom and restored some health.');
+        return true;
+    },
+    "berries": () => {
+        const targets = getEnemiesInRange(1.5);
+        if (targets.length === 0) {
+            logInfo('No enemies are close enough to poison.');
+            return false; // nothing happened, so no cooldown and no action spent
+        }
+        // copy the effect so every enemy gets its own countdown
+        targets.forEach(e => e.effects.push([...allItems["berries"].effects]));
+        logInfo(`You scatter the berries and poison ${targets.length} enemies.`);
+        return true;
+    },
+};
+
+//uses an item. Relic buttons pass the slot they're in ("relic-1"); potion buttons pass a name.
 function useItem(source) {
     if (player.actionPoints <= 0 || enemyTurnActive) return;
 
-    const fromSlot = player.equipment[source] !== undefined;
-    const slot = fromSlot ? source : null;
-    const name = fromSlot ? player.equipment[source] : source;
+    const slot = source in player.equipment ? source : null;
+    const name = slot ? player.equipment[slot] : source;
     if (!name) return;
 
     //relics recharge instead of being used up
-    if (slot) {
-        const turnsLeft = player.cooldowns[name] ?? 0;
-        if (turnsLeft > 0) {
-            logInfo(`The ${name} is recharging (${turnsLeft} more turn${turnsLeft === 1 ? "" : "s"}).`);
-            return;
-        }
+    const turnsLeft = slot ? player.cooldowns[name] ?? 0 : 0;
+    if (turnsLeft > 0) {
+        logInfo(`The ${name} is recharging (${turnsLeft} more turn${turnsLeft === 1 ? "" : "s"}).`);
+        return;
     }
 
-    switch (name) {
-        case "health-potion":
-            healPlayer(diceRoll(10) + 5);
-            logInfo('You used a Health Potion and restored some health.');
-        break;
-        case "mana-potion":
-            player.mana = diceRoll(10);
-            logInfo('You used a Mana Potion and restored your mana.');
-        break;
-        case "mushroom":
-            healPlayer(diceRoll(5) + 2);
-            logInfo('You ate a Mushroom and restored some health.');
-        break;
-        case "berries": {
-            let poisoned = 0;
-            for (const enemy of enemies) {
-                if (distance(player.x, player.y, enemy.x, enemy.y) <= 1.5) {
-                    // copy the effect so every enemy gets its own countdown
-                    enemy.effects.push([...allItems["berries"].effects]);
-                    poisoned++;
-                }
-            }
-            if (poisoned === 0) {
-                logInfo('No enemies are close enough to poison.');
-                return; // nothing happened, so no cooldown and no action spent
-            }
-            logInfo(`You scatter the berries and poison ${poisoned} enemies.`);
-        break;
-        }
-        default:
-            logInfo(`${name} isn't implemented yet`);
-            return;
+    const use = ITEM_USES[name];
+    if (!use) {
+        logInfo(`${name} isn't implemented yet`);
+        return;
     }
+    if (!use()) return;
 
     if (slot) player.cooldowns[name] = allItems[name].reload ?? 0;
     player.actionPoints--;
     dungeonIntroBar();
 }
 
-//counting i think
-function tickCooldowns() {
-    for (const name in player.cooldowns) {
-        if (--player.cooldowns[name] <= 0) delete player.cooldowns[name];
-    }
-}
-
-//the obvious
-function healPlayer(amount) {
-    player.health = Math.min(player.maxHealth, player.health + amount);
-}
-
-//passive relics
-function applyPassiveRelics() {
-    for (const relic of player.relics) {
-        if (relic.type === "passive") {
-            // apply the passive effect here
-            switch (relic.name) {
-                case "waste":
-                    player.effects.push([relic.effects]);
-                break;
-                case "ancient relic":
-                    player.effects.push([relic.effects]);
-                break;
+//the special actions. `run(room)` does the thing; `archetype` (optional) limits it to one archetype.
+const SPECIAL_ACTIONS = {
+    "scan-room": {
+        label: "Scan room",
+        run(room) {
+            logInfo('You see ' + allRoomTypes[room[0]].description);
+        },
+    },
+    "dig-for-treasure": {
+        label: "Dig for treasure",
+        run(room) {
+            if (diceRoll(20) === 20) {
+                logInfo('You dig for treasure and find a hidden treasure chest!');
+                // anything this kind of room can contain, rarer items less likely
+                giveItem(pickWeighted(allRoomTypes[room[0]].loot));
+            } else {
+                logInfo('You dig for treasure but found nothing.');
             }
-        }
-    }
-}
-
-
-//poison ticks at the start of each enemy turn: effect is [name, strength, turnsLeft, chance]
-function tickPoison() {
-    for (const enemy of enemies) {
-        for (let i = enemy.effects.length - 1; i >= 0; i--) {
-            const effect = enemy.effects[i];
-            if (effect[0] !== "poison") continue;
-            enemy.health -= effect[1];
-            logInfo(`${enemy.type} takes ${effect[1]} poison damage`);
-            effect[2]--;
-            if (effect[2] <= 0) enemy.effects.splice(i, 1);
-        }
-    }
-}
-
+        },
+    },
+    "rage": {
+        label: "Rage",
+        archetype: "barbarian",
+        run() {
+            logInfo("You enter a rage, increasing your attack power and health.");
+            player.effects.push(["rage", 1, 15, 1]); // lasts for 15 turns
+        },
+    },
+};
 
 //the actions you can do
 function performAction(action) {
@@ -753,24 +849,13 @@ function performAction(action) {
         logInfo('There is nothing more to do here.');
         return;
     }
-
-    switch (action) {
-        case "scan-room":
-            logInfo('You see ' + allRoomTypes[room[0]].description);
-        break;
-        case "dig-for-treasure":
-            if (diceRoll(20) === 20) {
-                logInfo('You dig for treasure and find a hidden treasure chest!');
-                // anything this kind of room can contain, rarer items less likely
-                giveItem(pickWeighted(allRoomTypes[room[0]].loot));
-            } else {
-                logInfo('You dig for treasure but found nothing.');
-            }
-        break;
-        default:
-            logInfo(`Action "${action}" is not implemented yet`);
-            return; // don't spend a point on something that did nothing
+    const special = SPECIAL_ACTIONS[action];
+    if (!special) {
+        logInfo(`Action "${action}" is not implemented yet`);
+        return; // don't spend a point on something that did nothing
     }
+
+    special.run(room);
     player.specialActionPoints--;
     dungeonIntroBar();
 }
@@ -779,29 +864,23 @@ function performAction(action) {
 
 //constructor for enemies
 function Enemy(type,level, faction){
+    const base = allEnemyTypes[type];
+    const scale = level > 1 ? 2 * (level - 1) : 1; //how much bigger than the base enemy
+
     this.type = type;
     this.level = level;
     this.faction = faction;
+    this.biome = base.biome;
 
-    //from the other object
-    this.biome = allEnemyTypes[type].biome;
-    if(level > 1){
-        this.health = allEnemyTypes[type].health * (2 * (level-1));
-        this.damage = allEnemyTypes[type].damage;
-        this.attack = level * 2;
-        this.weight = allEnemyTypes[type].weight * (2 * (level-1));
-        this.range = allEnemyTypes[type].range + (0.1 * (level-1));
-    }
-    else{
-        this.health = allEnemyTypes[type].health;
-        this.damage = allEnemyTypes[type].damage;
-        this.attack = 1;
-        this.weight = allEnemyTypes[type].weight;
-        this.range = allEnemyTypes[type].range;
-    }
-    
-    this.drops = allEnemyTypes[type].drops;
-    this.attackEffects = allEnemyTypes[type].attackEffects;
+    this.health = base.health * scale;
+    this.maxHealth = this.health;
+    this.damage = base.damage;
+    this.attack = level > 1 ? level * 2 : 1;
+    this.weight = base.weight * scale;
+    this.range = base.range + 0.1 * (level - 1);
+
+    this.drops = base.drops;
+    this.attackEffects = base.attackEffects;
 
     //some other things
     this.effects = [];
@@ -837,11 +916,8 @@ async function enemyTurn(skipped = false){
     enemyTurnActive = true;
 
     try {
-        //make action bar not actioning
-        actionBar.classList.remove("attack-selection-open");
-        actionBar.textContent = "";
-        actionBar.innerHTML = "ENEMY TURN";
-        tickPoison();
+        setActionBar("ENEMY TURN");
+        [player, ...enemies].forEach(tickTimers); //poison, rage, relic cooldowns...
         removeDeadEnemies();
 
         await sleep(500);
@@ -852,7 +928,6 @@ async function enemyTurn(skipped = false){
         if (skipped) {
             player.specialActionPoints = Math.min(MAX_SPECIAL_ACTION_POINTS, player.specialActionPoints + 1);
         }
-        tickCooldowns();
     }
 
     //back to normal, unless the player died, left, or the floor changed meanwhile
@@ -864,89 +939,56 @@ async function enemyTurn(skipped = false){
 
 /* Dungeon Generation */
 
-//fill room pool with all rooms based on weight
+//fill the room and enemy pools for a biome: [[name, weight], ...]
 function fillPools(dungeonClass) {
-    roomPool = [];
-    enemyPool = [];
-    for (const roomType in allRoomTypes) {
-        if(allRoomTypes[roomType].class == dungeonClass){
-            const weight = allRoomTypes[roomType].weight;
-            for (let i = 0; i < weight; i++) {
-                roomPool.push(roomType);
-            }
-        }else{
-            continue;
-        }
-    }
-    for (const enemyType in allEnemyTypes){
-        if(allEnemyTypes[enemyType].biome == dungeonClass){
-            const weight = allEnemyTypes[enemyType].weight;
-            for(let i = 0;i < weight; i++){
-                enemyPool.push(enemyType);
-            }
-        }
-    }
+    roomPool = Object.entries(allRoomTypes)
+        .filter(([, room]) => room.class == dungeonClass)
+        .map(([name, room]) => [name, room.weight]);
+    enemyPool = Object.entries(allEnemyTypes)
+        .filter(([, enemy]) => enemy.biome == dungeonClass)
+        .map(([name, enemy]) => [name, enemy.weight]);
 }
 fillPools(selectedBiome);
 
 //make dungeon
 function generateDungeon() {
-    let numberOfRooms = Math.max(1, Math.round(gaussianRandom(10, 3)));
-    //fill the dungeon with rooms based on the number of rooms
-    dungeon = [];
-    for (let i = 0; i < numberOfRooms; i++) {
-        //push loot and enemies into dungeon rooms/dungeon
-        let currentRoom = [];
-        //deciding subclass of current room
-        let roomSubClass = roomPool[Math.floor(Math.random() * roomPool.length)];
-        currentRoom.push(roomSubClass);
-        
-        //loot generation
-        let loot = [];
-        for(let k = 0;k < allRoomTypes[roomSubClass].loot.length;k++){
-            let selectedLoot = allRoomTypes[roomSubClass].loot[k];
-            //if user gets lucky
-            if(Math.random()<= selectedLoot[1]){
-                loot.push(selectedLoot[0]);
-            }
-        }
-        currentRoom.push(loot);
-
-        dungeon.push(currentRoom);
-    }
+    const numberOfRooms = Math.max(1, Math.round(gaussianRandom(10, 3)));
+    //each room is [room type, loot that's waiting in it]
+    dungeon = Array.from({ length: numberOfRooms }, () => {
+        const roomType = pickWeighted(roomPool);
+        return [roomType, rollTable(allRoomTypes[roomType].loot)];
+    });
 }
-
-//generate enemies for the dungeon
+//generate enemies for the dungeon: spend a "weight budget" on random enemies
 function generateEnemiesForDungeon(){
-    let numberOfEnemies = Math.max(1, Math.round(gaussianRandom(1 + (currentDifficulty * 0.2), 1.2)));
-
     // collect every free floor tile once
     const freeTiles = tiles.flat().filter(t => t.class === "floor" && t.contents.length === 0);
 
-    for(let i = 0; i < numberOfEnemies && freeTiles.length > 0; i++){
-        const type  = enemyPool[Math.floor(Math.random() * enemyPool.length)];
-        const level = Math.max(1, Math.round(gaussianRandom(1 + (currentDifficulty * 0.1), 1)));
+    let budget = 2 + currentDifficulty;
+    while (budget > 0 && freeTiles.length > 0) { // stop if the room is full
+        const type = pickWeighted(enemyPool);
+        const level = Math.max(1, Math.round(gaussianRandom(0.7 + (currentDifficulty * 0.1), 0.3)));
         const newEnemy = new Enemy(type, level, "enemy");
 
         // pick a random free tile and remove it so enemies don't stack
-        const idx = Math.floor(Math.random() * freeTiles.length);
-        const tile = freeTiles.splice(idx, 1)[0];
+        const tile = freeTiles.splice(Math.floor(Math.random() * freeTiles.length), 1)[0];
         newEnemy.x = tile.x;
         newEnemy.y = tile.y;
         tile.contents.push(newEnemy);
         enemies.push(newEnemy);
+
+        // every enemy costs at least 1, so a weight of 0 (or less) can't loop forever
+        budget -= Math.max(1, allEnemyTypes[type].weight);
     }
-    console.log(enemies.length)
 }
 
 //force spawns enemies at any tile(for secrets and testings)
 function forceSpawnEnemy(x, y, type, level, effects = []) {
-    const tile = tiles[y][x];
     const newEnemy = new Enemy(type, level, "enemy");
     newEnemy.x = x;
     newEnemy.y = y;
     newEnemy.effects = effects;
-    tile.contents.push(newEnemy);
+    tiles[y][x].contents.push(newEnemy);
     enemies.push(newEnemy);
 }
 
@@ -966,10 +1008,9 @@ function makeOpenRoom(width, height) {
     return rows;
 }
 
-//dungeon map
-let dungeonLayout = [];
-let premadeLayouts = [
-    [//forest layouts
+//dungeon map layouts, grouped by dungeon type
+let premadeLayouts = {
+    forest: [
         [
             ["e","e","e","e","w","w","w","w","w","w","w","w","w","w","e","e","e","e"],
             ["e","e","e","e","w","0","0","0","0","0","0","0","0","w","e","e","e","e"],
@@ -985,14 +1026,13 @@ let premadeLayouts = [
             ["e","e","e","e","w","0","0","0","0","w","0","0","w","w","w","e","e","e"],
             ["e","e","e","e","w","0","0","0","0","0","0","0","0","s","w","e","e","e"],
             ["e","e","e","e","w","0","0","0","0","w","0","0","w","w","w","e","e","e"],
-            ["e","e","e","e","w","0","0","0","0","w","w","0","0","w","e","e","e","e"],
+            ["e","e","e","e","w","0","0","0","0","w","0","0","0","w","e","e","e","e"],
             ["e","e","e","e","w","w","w","w","w","w","w","w","w","w","e","e","e","e"],
         ],
     ],
-    
-];
+};
 //uncomment to add a big forest room to the pool:
-//premadeLayouts[0].push(makeOpenRoom(30, 18));
+//premadeLayouts.forest.push(makeOpenRoom(30, 18));
 
 const map = document.getElementById("canvas-map");
 const ctx = map.getContext("2d");
@@ -1030,40 +1070,20 @@ function resizeCanvas(canvas) {
     canvas.height = canvas.clientHeight;
 }
 
-function generateMap(dungeonType) {
-    let layoutNumber;
-    switch(dungeonType){
-        case "forest":
-            layoutNumber = 0;
-        break;
-        default:
-            layoutNumber = 0;
-    }
-    const layout = premadeLayouts[layoutNumber][Math.floor(Math.random() * premadeLayouts[layoutNumber].length)];
-    const rows = layout.length;
+//builds the tiles from a random layout and puts the player on the spawn tile
+function generateMap(type) {
+    const layouts = premadeLayouts[type] ?? premadeLayouts.forest;
+    const layout = layouts[Math.floor(Math.random() * layouts.length)];
 
-    tiles = [];
-    ctx.clearRect(0, 0, map.width, map.height);
-
-    for (let i = 0; i < rows; i++) {
-        const tileRow = [];
-        for (let j = 0; j < layout[i].length; j++) {
-            const t = new Tile(j, i, layout[i][j]);
-            tileRow.push(t);
+    tiles = layout.map((row, y) => row.map((char, x) => {
+        const tile = new Tile(x, y, char);
+        if (char === "s") {
+            player.x = x;
+            player.y = y;
+            tile.contents.push(player);
         }
-        tiles.push(tileRow);
-    }
-
-    //setting player
-    for (let i = 0; i < rows; i++) {
-        for (let j = 0; j < layout[i].length; j++) {
-            if (layout[i][j] === "s") {
-                player.x = j;
-                player.y = i;
-                tiles[i][j].contents.push(player);
-            }
-        }
-    }
+        return tile;
+    }));
 }
 
 //things to do with drawing the map
@@ -1071,15 +1091,24 @@ function generateMap(dungeonType) {
 //how many tile rows the camera shows. The width shows as many columns as fit.
 const VIEW_ROWS = 9;
 
+const FACTION_COLORS = { enemy: "red", player: "yellow" };
+
 //the camera is always centred on the player, so the map itself can be any size
 function getLayout(canvas) {
-    const rows = tiles.length;
-    const cols = Math.max(...tiles.map(r => r.length));
     const tileSize = Math.max(1, Math.floor(canvas.height / VIEW_ROWS));
     //pixel position of tile (0, 0): shifted so the player's tile lands in the middle
     const offsetX = Math.floor((canvas.width - tileSize) / 2) - player.x * tileSize;
     const offsetY = Math.floor((canvas.height - tileSize) / 2) - player.y * tileSize;
-    return { rows, cols, tileSize, offsetX, offsetY };
+    return { rows: tiles.length, tileSize, offsetX, offsetY };
+}
+
+//shades the area the player can reach with their weapon
+function drawRange(ctx, color) {
+    const { tileSize, offsetX, offsetY } = getLayout(ctx.canvas);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(player.x * tileSize + offsetX + tileSize / 2, player.y * tileSize + offsetY + tileSize / 2, player.range * tileSize, 0, 2 * Math.PI);
+    ctx.fill();
 }
 
 function drawMap(ctx,includeRange = false) {
@@ -1109,31 +1138,15 @@ function drawMap(ctx,includeRange = false) {
 
             //drawing the contents of the tile (enemies and player)
             for (const c of tile.contents) {
-                switch (c.faction) {
-                    case "enemy":
-                        ctx.fillStyle = "red";
-                        break;
-                    case "player":
-                        ctx.fillStyle = "yellow";
-                        break;
-                    default:
-                        ctx.fillStyle = "white";
-                }
-                if (isInvisible(c)) {
-                    ctx.fillStyle = "rgba(255, 255, 255, 0.05)";
-                }
+                ctx.fillStyle = isInvisible(c)
+                    ? "rgba(255, 255, 255, 0.05)"
+                    : FACTION_COLORS[c.faction] ?? "white";
                 ctx.fillRect(x + tileSize * 0.25, y + tileSize * 0.25, tileSize * 0.5, tileSize * 0.5);
             }
         }
     }
 
-    //draw player range if that thing is yes
-    if (includeRange) {
-        ctx.fillStyle = "rgba(255, 0, 0, 0.1)";
-        ctx.beginPath();
-        ctx.arc(player.x * tileSize + offsetX + tileSize / 2, player.y * tileSize + offsetY + tileSize / 2, player.range * tileSize, 0, 2 * Math.PI);
-        ctx.fill();
-    }
+    if (includeRange) drawRange(ctx, "rgba(255, 0, 0, 0.1)");
 }
 
 /* Sequence Actions */
@@ -1157,8 +1170,7 @@ function startDungeon(){
 async function advanceToNextFloor(){
     if(isAdvancingFloor || !dungeonStarted) return;
     isAdvancingFloor = true;
-    actionBar.classList.remove("attack-selection-open");
-    actionBar.textContent = "FLOOR CLEARED";
+    setActionBar("FLOOR CLEARED");
     collectRoomLoot();
 
     try {
@@ -1178,15 +1190,11 @@ async function advanceToNextFloor(){
 
 //action log
 function updateInfoLog() {
-    infoLog.textContent = "";
+    infoLog.textContent = enemies
+        .filter(e => !isInvisible(e))
+        .map(e => `${e.type} (Level ${e.level})`)
+        .join("\n\n");
     infoLog.scrollTop = infoLog.scrollHeight;
-    let logText = [];
-    for(let i = 0;i < enemies.length;i++){
-        if(!isInvisible(enemies[i])){
-            logText.push(`${enemies[i].type} (Level ${enemies[i].level})`);
-        }
-    }
-    infoLog.textContent = logText.join("\n\n");
 }
 
 /* Dungeon Action Bar */
@@ -1200,26 +1208,22 @@ function dungeonIntro(){
 }
 
 function dungeonIntroBar(){
-    actionBar.classList.remove("attack-selection-open");
-    actionBar.textContent = "";
-    actionBar.innerHTML = `
+    setActionBar(`
     <div class = "action-bar-row"><button onclick="attackEnemyBar();">1. Attack</button>
     <button onclick = "itemsBar();">2. Items</button>
     <button onclick = "actionsBar();">3. Special Actions</button></div>
     <div class = "action-bar-row"><button onclick="movePlayerBar();">4. Move</button>
     <button onclick="skipTurn();">5. Skip Turn</button>
-    <button onclick="exitDungeon();">6. Exit dungeon</button></div>`;
+    <button onclick="exitDungeon();">6. Exit dungeon</button></div>`);
 }
 
 function attackEnemyBar() {
-    actionBar.classList.add("attack-selection-open");
-    actionBar.textContent = "";
-    actionBar.innerHTML = `
-    <div class = "action-bar-row selection-header"><button onclick="dungeonIntroBar()" id = "back-button" style = "top: 10px; left: 10px;">Back</button></div>
+    setActionBar(`
+    <div class = "action-bar-row selection-header">${BACK_BUTTON}</div>
     <div class = "action-bar-row selection-header"><p style = "font-size: 15px;position: absolute; top: 10px;">Click on an enemy to attack.</p></div>
     <div id = "attack-selection-container">
         <div id = "display-enemy-info">
-            <div id = "enemy-info-name">Hover over an enemy to inspect it.</div>
+            <div id = "enemy-info-name"></div>
             <div class = "enemy-info-grid">
                 <div class = "enemy-info-stat">Level <span id = "enemy-info-level"></span></div>
                 <div class = "enemy-info-stat">Health <span id = "enemy-info-health"></span></div>
@@ -1228,44 +1232,43 @@ function attackEnemyBar() {
             </div>
             <div id = "enemy-info-description"></div>
         </div>
-    </div>`;
+    </div>`, { selection: true });
 
     const selectionCanvas = document.createElement("canvas");
     selectionCanvas.id = "attack-selection-canvas";
-    const selectionContainer = document.getElementById("attack-selection-container");
-    const enemyInfoName = document.getElementById("enemy-info-name");
-    const enemyInfoLevel = document.getElementById("enemy-info-level");
-    const enemyInfoHealth = document.getElementById("enemy-info-health");
-    const enemyInfoDamage = document.getElementById("enemy-info-damage");
-    const enemyInfoRange = document.getElementById("enemy-info-range");
-    const enemyInfoDescription = document.getElementById("enemy-info-description");
-    selectionContainer.appendChild(selectionCanvas);
+    document.getElementById("attack-selection-container").appendChild(selectionCanvas);
     resizeCanvas(selectionCanvas);
+
+    //the enemy info panel: one element per stat, filled in (or cleared) together
+    const infoEls = Object.fromEntries(
+        ["name", "level", "health", "damage", "range", "description"]
+            .map(key => [key, document.getElementById(`enemy-info-${key}`)]));
+    function showEnemyInfo(target) {
+        const fields = target
+            ? {
+                name: target.type,
+                level: target.level,
+                health: target.health,
+                damage: `${target.attack}(${formatDice(target.damage)})`,
+                range: target.range,
+                description: allEnemyTypes[target.type].description,
+            }
+            : { name: "Hover over an enemy to inspect it." };
+        for (const key in infoEls) infoEls[key].textContent = fields[key] ?? "";
+    }
+    showEnemyInfo(null);
 
     const sctx = selectionCanvas.getContext("2d");
     drawMap(sctx);
+    drawRange(sctx, "rgba(255, 0, 0, 0.3)");
 
     const { tileSize, offsetX, offsetY } = getLayout(selectionCanvas);
     const range = player.range;
 
-    //drawing player range
-    sctx.fillStyle = "rgba(255, 0, 0, 0.3)";
-    sctx.beginPath();
-    sctx.arc(player.x * tileSize + offsetX + tileSize / 2, player.y * tileSize + offsetY + tileSize / 2, range * tileSize, 0, 2 * Math.PI);
-    sctx.fill();
-
-    //highlight enemies that can be attacked (only looking at tiles near the player)
+    //highlight enemies that can be attacked
     sctx.fillStyle = "rgba(0, 255, 0, 0.5)";
-    const rowStart = Math.max(0, Math.floor(player.y - range));
-    const rowEnd = Math.min(tiles.length - 1, Math.ceil(player.y + range));
-    for (let i = rowStart; i <= rowEnd; i++) {
-        const colStart = Math.max(0, Math.floor(player.x - range));
-        const colEnd = Math.min(tiles[i].length - 1, Math.ceil(player.x + range));
-        for (let j = colStart; j <= colEnd; j++) {
-            if (getVisibleEnemyAt(i, j) && distance(player.x, player.y, j, i) <= range) {
-                sctx.fillRect(offsetX + j * tileSize, offsetY + i * tileSize, tileSize, tileSize);
-            }
-        }
+    for (const e of getEnemiesInRange(range, true)) {
+        sctx.fillRect(offsetX + e.x * tileSize, offsetY + e.y * tileSize, tileSize, tileSize);
     }
 
     function getEnemyAtPointer(e) {
@@ -1277,34 +1280,8 @@ function attackEnemyBar() {
         return getVisibleEnemyAt(i, j) ?? null;
     }
 
-    function clearEnemyInfo() {
-        enemyInfoName.textContent = "Hover over an enemy to inspect it.";
-        enemyInfoLevel.textContent = "";
-        enemyInfoHealth.textContent = "";
-        enemyInfoDamage.textContent = "";
-        enemyInfoRange.textContent = "";
-        enemyInfoDescription.textContent = "";
-    }
-
-    selectionCanvas.addEventListener("mousemove", (e) => {
-        const target = getEnemyAtPointer(e);
-        if (!target) {
-            clearEnemyInfo();
-            return;
-        }
-
-        const damage = Array.isArray(target.damage)
-            ? `${target.damage[0]}d${target.damage[1]}${target.damage[2] >= 0 ? " + " : " - "}${Math.abs(target.damage[2])}`
-            : target.damage;
-        enemyInfoName.textContent = target.type;
-        enemyInfoLevel.textContent = target.level;
-        enemyInfoHealth.textContent = target.health;
-        enemyInfoDamage.textContent = target.attack + "(" + damage + ")";
-        enemyInfoRange.textContent = target.range;
-        enemyInfoDescription.textContent = allEnemyTypes[target.type].description || "";
-    });
-
-    selectionCanvas.addEventListener("mouseleave", clearEnemyInfo);
+    selectionCanvas.addEventListener("mousemove", (e) => showEnemyInfo(getEnemyAtPointer(e)));
+    selectionCanvas.addEventListener("mouseleave", () => showEnemyInfo(null));
 
     // Pick an enemy by clicking its tile.
     selectionCanvas.addEventListener("click", (e) => {
@@ -1321,9 +1298,6 @@ function attackEnemyBar() {
 
 //the items menu:
 function itemsBar(){
-    actionBar.classList.remove("attack-selection-open");
-    actionBar.textContent = "";
-
     const usable = getEquippedRelics().filter(r => allItems[r.name].triggerable);
     const relicButtons = usable.length
         ? usable.map(r => {
@@ -1334,35 +1308,38 @@ function itemsBar(){
         }).join("")
         : `<p>No usable relics equipped.</p>`;
 
-    actionBar.innerHTML = `
+    setActionBar(`
     <div class = "action-bar-row">${relicButtons}</div>
     <div class = "action-bar-row">
     <button onclick="useItem('health-potion')">Health Potion</button>
     <button onclick="useItem('mana-potion')">Mana Potion</button>
     </div>
-    <button onclick="dungeonIntroBar()" id="back-button" style="top: 10px; left: 10px;">Back</button>`;
+    ${BACK_BUTTON}`);
 }
 
+//special actions: everyone gets the general ones, plus whatever their archetype unlocks (in a second row)
 function actionsBar(){
-    actionBar.classList.remove("attack-selection-open");
-    actionBar.textContent = "";
-    actionBar.innerHTML = `
-    <div class = "action-bar-row">
-    <button onclick="performAction('scan-room')">Scan room</button>
-    <button onclick="performAction('dig-for-treasure')">Dig for treasure</button>
-    </div>
-    <button onclick = "dungeonIntroBar()" id = "back-button" style = "top: 10px; left: 10px;">Back</button>`;
+    const toButtons = (matches) => Object.entries(SPECIAL_ACTIONS)
+        .filter(([, action]) => matches(action))
+        .map(([id, action]) => `<button onclick="performAction('${id}')">${action.label}</button>`)
+        .join("");
+
+    const general = toButtons(action => !action.archetype);
+    const archetype = toButtons(action => action.archetype === player.archetype);
+
+    setActionBar(`
+    <div class = "action-bar-row">${general}</div>
+    ${archetype ? `<div class = "action-bar-row">${archetype}</div>` : ""}
+    ${BACK_BUTTON}`);
 }
 
 function movePlayerBar(){
-    actionBar.classList.remove("attack-selection-open");
-    actionBar.textContent = "";
-    actionBar.innerHTML = `
+    setActionBar(`
     <div class = "action-bar-row"><button onclick="movePlayer('up')">Up</button>
     <button onclick="movePlayer('right')">Right</button></div>
     <div class = "action-bar-row"><button onclick="movePlayer('left')">Left</button>
     <button onclick="movePlayer('down')">Down</button></div>
-    <button onclick="dungeonIntroBar()" id = "back-button" style = "top: 10px; left: 10px;">Back</button>`;
+    ${BACK_BUTTON}`);
 }
 
 /* Inventory and equipment (clod) */
@@ -1380,7 +1357,7 @@ function getItemKind(name) {
     const item = allItems[name];
     if (!item) return null;
     if (item.class === "relic") return "relic";
-    if (item.type?.endsWith("-range")) return "weapon";
+    if (item.type in RANGE_BY_TYPE) return "weapon";
     return null;
 }
 
@@ -1399,18 +1376,10 @@ function candidateSlots(name) {
         : ["main-weapon", "secondary-weapon"];
 }
 
-//changes the weapon the player actually attacks with
-function setMainWeapon(name) {
-    player.weapon = name;
-    player.weaponData = allItems[name];
-    player.damage = allItems[name].damage;
-    player.range = convertRangeToNumber(name);
-}
-
 //puts an item in a slot and applies what it does
 function applyEquipment(slot, name) {
     player.equipment[slot] = name;
-    if (slot === "main-weapon") setMainWeapon(name);
+    if (slot === "main-weapon") setMainWeapon(player, name);
     if (EQUIPMENT_SLOTS[slot].kind === "relic" && allItems[name].effects && !allItems[name].triggerable) {
         const effect = [...allItems[name].effects];
         player.effects.push(effect);
@@ -1472,13 +1441,10 @@ function unequipSlot(slot) {
 function describeItem(name) {
     const item = allItems[name];
     if (!item) return name;
-    let stats = "";
-    if (item.triggerable) stats += ` (recharges in ${item.reload ?? 0} turns)`;
-    if (item.type?.endsWith("-range")) {
-        const d = item.damage;
-        stats = ` (${d[0]}d${d[1]}${d[2] >= 0 ? "+" : "-"}${Math.abs(d[2])}, ${item.type})`;
-    }
-    return `${name}${stats}: ${item.description}`;
+    const details = [];
+    if (getItemKind(name) === "weapon") details.push(formatDice(item.damage), item.type);
+    if (item.triggerable) details.push(`recharges in ${item.reload ?? 0} turns`);
+    return `${name}${details.length ? ` (${details.join(", ")})` : ""}: ${item.description}`;
 }
 
 function setInventoryMessage(text) {
@@ -1486,9 +1452,9 @@ function setInventoryMessage(text) {
     if (!el) {
         el = document.createElement("div");
         el.id = "inventory-message";
+        el.style.cssText = "color:white;font:14px Arial,sans-serif;min-height:3em;";
         document.getElementById("equipment-panel").appendChild(el);
     }
-    el.style.cssText = "color:white;font:14px Arial,sans-serif;min-height:3em;";
     el.textContent = text;
 }
 
@@ -1599,30 +1565,29 @@ window.addEventListener("resize", () => {
     if (currentScene === "inventory-scene") drawInventory();
 });
 
-//changes secondary bar to show action points and bonus action points
-let lastSecondaryBarHTML = "";
+//changes secondary bar to show action points, health and weapon damage
+let lastSecondaryBarKey = "";
 function updateSecondaryBar() {
-    const secondaryBar = document.getElementById("secondary-bar");
     if (!secondaryBar) return;
 
-    const d = allItems[player.weapon].damage;
-    const modifier = `${d[2] >= 0 ? "+" : "-"} ${Math.abs(d[2])}`;
-    const html = `
-            <div id = "secondary-bar-row"><div id="action-points" class = "secondary-bar-item" >Action Points: ${player.actionPoints}</div><div id="bonus-action-points" class = "secondary-bar-item">Special Action Points: ${player.specialActionPoints}</div></div>
-            <div id = "secondary-bar-row"><div id="health" class = "secondary-bar-item">Health: ${Math.max(0, player.health)}</div><div id="attack" class = "secondary-bar-item">Weapon Damage: ${d[0]}d${d[1]} ${modifier}</div></div>
-        `;
+    //cheap check first: this runs every frame, so only rebuild the HTML when something changed
+    const key = `${player.actionPoints}|${player.specialActionPoints}|${player.health}|${player.weapon}`;
+    if (key === lastSecondaryBarKey) return;
+    lastSecondaryBarKey = key;
 
-    //only touch the DOM when something actually changed (this runs every frame)
-    if (html === lastSecondaryBarHTML) return;
-    lastSecondaryBarHTML = html;
-    secondaryBar.innerHTML = html;
+    secondaryBar.innerHTML = `
+            <div id = "secondary-bar-row"><div id="action-points" class = "secondary-bar-item" >Action Points: ${player.actionPoints}</div><div id="bonus-action-points" class = "secondary-bar-item">Special Action Points: ${player.specialActionPoints}</div></div>
+            <div id = "secondary-bar-row"><div id="health" class = "secondary-bar-item">Health: ${Math.max(0, player.health)}</div><div id="attack" class = "secondary-bar-item">Weapon Damage: ${formatDice(player.damage)}</div></div>
+        `;
 }
 updateSecondaryBar();
 
-generateDungeon("forest");
+generateDungeon();
 
 //give testing relic
 inventory.push("mushroom");
+inventory.push("health-potion");
+inventory.push("mana-potion");
 function draw(){
     requestAnimationFrame(draw);
     switch(currentScene){
@@ -1634,8 +1599,8 @@ function draw(){
             if (!dungeonStarted || isAdvancingFloor) break;
 
             if (player.health <= 0) {
+                resetRun(); // a fresh run next time, and full health
                 changeScene("death-scene");
-                player.health = player.maxHealth;
                 break;
             }
 
@@ -1643,8 +1608,7 @@ function draw(){
                 if (dungeonLevel >= dungeon.length - 1) {
                     collectRoomLoot();
                     logInfo("You have reached the final floor of the dungeon.");
-                    actionBar.classList.remove("attack-selection-open");
-                    actionBar.textContent = "DUNGEON CLEARED";
+                    setActionBar("DUNGEON CLEARED");
                     dungeonStarted = false; // stops this check repeating every frame
                     break;
                 }
